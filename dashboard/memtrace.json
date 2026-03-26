@@ -1,0 +1,1368 @@
+{
+  "events": [
+    {
+      "type": "ALLOC",
+      "seq": 1,
+      "ts": 1000637,
+      "addr": "0x55a000001128",
+      "size": 24,
+      "seq_id": 1,
+      "site": "calloc@create_event_array:42",
+      "bugs": 0,
+      "stack": [
+        "0x4199c6",
+        "0x6f7590",
+        "0x519a14"
+      ],
+      "live_bytes": 24,
+      "live_count": 1
+    },
+    {
+      "type": "ALLOC",
+      "seq": 2,
+      "ts": 1000951,
+      "addr": "0x55a00000120f",
+      "size": 32,
+      "seq_id": 2,
+      "site": "malloc@create_event_array:47",
+      "bugs": 0,
+      "stack": [
+        "0x48ee30",
+        "0x6f2258",
+        "0x468f47"
+      ],
+      "live_bytes": 56,
+      "live_count": 2
+    },
+    {
+      "type": "ALLOC",
+      "seq": 3,
+      "ts": 1001430,
+      "addr": "0x55a00000132b",
+      "size": 32,
+      "seq_id": 3,
+      "site": "malloc@create_event_array:47",
+      "bugs": 0,
+      "stack": [
+        "0x459067",
+        "0x65caa1",
+        "0x5b00c4"
+      ],
+      "live_bytes": 88,
+      "live_count": 3
+    },
+    {
+      "type": "ALLOC",
+      "seq": 4,
+      "ts": 1001645,
+      "addr": "0x55a000001402",
+      "size": 32,
+      "seq_id": 4,
+      "site": "malloc@create_event_array:47",
+      "bugs": 0,
+      "stack": [
+        "0x45ff1a",
+        "0x4dfe2a",
+        "0x4ee3ea"
+      ],
+      "live_bytes": 120,
+      "live_count": 4
+    },
+    {
+      "type": "FREE",
+      "seq": 5,
+      "ts": 1002063,
+      "addr": "0x55a000001228",
+      "size": 32,
+      "seq_id": 0,
+      "site": "free@main:196",
+      "bugs": 0,
+      "stack": [
+        "0x668779",
+        "0x41b2c3"
+      ],
+      "live_bytes": 88,
+      "live_count": 3
+    },
+    {
+      "type": "FREE",
+      "seq": 6,
+      "ts": 1002510,
+      "addr": "0x55a000001328",
+      "size": 32,
+      "seq_id": 0,
+      "site": "free@main:196",
+      "bugs": 0,
+      "stack": [
+        "0x4cb9c1",
+        "0x6dd343"
+      ],
+      "live_bytes": 56,
+      "live_count": 2
+    },
+    {
+      "type": "FREE",
+      "seq": 7,
+      "ts": 1002949,
+      "addr": "0x55a000001428",
+      "size": 32,
+      "seq_id": 0,
+      "site": "free@main:196",
+      "bugs": 0,
+      "stack": [
+        "0x5ad969",
+        "0x4e1bb2"
+      ],
+      "live_bytes": 24,
+      "live_count": 1
+    },
+    {
+      "type": "BUG",
+      "seq": 8,
+      "ts": 1003258,
+      "addr": "0x55a000001128",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@main:197",
+      "bugs": 0,
+      "bug": "OVERFLOW",
+      "detail": "calloc(3,sizeof(char*)) wrote 3*sizeof(Event) bytes into 3*8=24 byte alloc",
+      "live_bytes": 24,
+      "live_count": 1
+    },
+    {
+      "type": "FREE",
+      "seq": 9,
+      "ts": 1003639,
+      "addr": "0x55a000001128",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@main:197",
+      "bugs": 16,
+      "stack": [
+        "0x51cde0",
+        "0x406a79"
+      ],
+      "live_bytes": 0,
+      "live_count": 0
+    },
+    {
+      "type": "ALLOC",
+      "seq": 10,
+      "ts": 1004750,
+      "addr": "0x55a000001530",
+      "size": 16,
+      "seq_id": 5,
+      "site": "malloc@intern_create:74",
+      "bugs": 0,
+      "stack": [
+        "0x6cae50",
+        "0x5b0c1d",
+        "0x55c6aa"
+      ],
+      "live_bytes": 16,
+      "live_count": 1
+    },
+    {
+      "type": "ALLOC",
+      "seq": 11,
+      "ts": 1004989,
+      "addr": "0x55a000001611",
+      "size": 7,
+      "seq_id": 6,
+      "site": "malloc@intern_create:76",
+      "bugs": 0,
+      "stack": [
+        "0x4dc7b3",
+        "0x558ac3",
+        "0x468a9c"
+      ],
+      "live_bytes": 23,
+      "live_count": 2
+    },
+    {
+      "type": "BUG",
+      "seq": 12,
+      "ts": 1005116,
+      "addr": "0x55a000001530",
+      "size": 16,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'kernel' InternedStr leaks",
+      "live_bytes": 23,
+      "live_count": 2
+    },
+    {
+      "type": "BUG",
+      "seq": 13,
+      "ts": 1005390,
+      "addr": "0x55a000001611",
+      "size": 7,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'kernel' .data leaks",
+      "live_bytes": 23,
+      "live_count": 2
+    },
+    {
+      "type": "ALLOC",
+      "seq": 14,
+      "ts": 1005803,
+      "addr": "0x55a000001706",
+      "size": 16,
+      "seq_id": 7,
+      "site": "malloc@intern_create:74",
+      "bugs": 0,
+      "stack": [
+        "0x56035e",
+        "0x66a372",
+        "0x50ede8"
+      ],
+      "live_bytes": 39,
+      "live_count": 3
+    },
+    {
+      "type": "ALLOC",
+      "seq": 15,
+      "ts": 1006198,
+      "addr": "0x55a000001802",
+      "size": 7,
+      "seq_id": 8,
+      "site": "malloc@intern_create:76",
+      "bugs": 0,
+      "stack": [
+        "0x62518f",
+        "0x47fd26",
+        "0x5839e8"
+      ],
+      "live_bytes": 46,
+      "live_count": 4
+    },
+    {
+      "type": "BUG",
+      "seq": 16,
+      "ts": 1006318,
+      "addr": "0x55a000001706",
+      "size": 16,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'malloc' InternedStr leaks",
+      "live_bytes": 46,
+      "live_count": 4
+    },
+    {
+      "type": "BUG",
+      "seq": 17,
+      "ts": 1006680,
+      "addr": "0x55a000001802",
+      "size": 7,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'malloc' .data leaks",
+      "live_bytes": 46,
+      "live_count": 4
+    },
+    {
+      "type": "ALLOC",
+      "seq": 18,
+      "ts": 1007226,
+      "addr": "0x55a000001912",
+      "size": 16,
+      "seq_id": 9,
+      "site": "malloc@intern_create:74",
+      "bugs": 0,
+      "stack": [
+        "0x572507",
+        "0x64f356",
+        "0x4c4e74"
+      ],
+      "live_bytes": 62,
+      "live_count": 5
+    },
+    {
+      "type": "ALLOC",
+      "seq": 19,
+      "ts": 1007421,
+      "addr": "0x55a000001a2d",
+      "size": 5,
+      "seq_id": 10,
+      "site": "malloc@intern_create:76",
+      "bugs": 0,
+      "stack": [
+        "0x42eec9",
+        "0x6a5223",
+        "0x4e95e2"
+      ],
+      "live_bytes": 67,
+      "live_count": 6
+    },
+    {
+      "type": "BUG",
+      "seq": 20,
+      "ts": 1007649,
+      "addr": "0x55a000001912",
+      "size": 16,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'free' InternedStr leaks",
+      "live_bytes": 67,
+      "live_count": 6
+    },
+    {
+      "type": "BUG",
+      "seq": 21,
+      "ts": 1007769,
+      "addr": "0x55a000001a2d",
+      "size": 5,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'free' .data leaks",
+      "live_bytes": 67,
+      "live_count": 6
+    },
+    {
+      "type": "ALLOC",
+      "seq": 22,
+      "ts": 1008050,
+      "addr": "0x55a000001b0e",
+      "size": 16,
+      "seq_id": 11,
+      "site": "malloc@intern_create:74",
+      "bugs": 0,
+      "stack": [
+        "0x5853fc",
+        "0x51ca51",
+        "0x5d04ac"
+      ],
+      "live_bytes": 83,
+      "live_count": 7
+    },
+    {
+      "type": "ALLOC",
+      "seq": 23,
+      "ts": 1008396,
+      "addr": "0x55a000001c28",
+      "size": 8,
+      "seq_id": 12,
+      "site": "malloc@intern_create:76",
+      "bugs": 0,
+      "stack": [
+        "0x4a68ec",
+        "0x57b10b",
+        "0x56bcc1"
+      ],
+      "live_bytes": 91,
+      "live_count": 8
+    },
+    {
+      "type": "BUG",
+      "seq": 24,
+      "ts": 1008583,
+      "addr": "0x55a000001b0e",
+      "size": 16,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'pointer' InternedStr leaks",
+      "live_bytes": 91,
+      "live_count": 8
+    },
+    {
+      "type": "BUG",
+      "seq": 25,
+      "ts": 1008799,
+      "addr": "0x55a000001c28",
+      "size": 8,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'pointer' .data leaks",
+      "live_bytes": 91,
+      "live_count": 8
+    },
+    {
+      "type": "ALLOC",
+      "seq": 26,
+      "ts": 1009065,
+      "addr": "0x55a000001d2c",
+      "size": 16,
+      "seq_id": 13,
+      "site": "malloc@intern_create:74",
+      "bugs": 0,
+      "stack": [
+        "0x66fc00",
+        "0x68a37b",
+        "0x4af3ef"
+      ],
+      "live_bytes": 107,
+      "live_count": 9
+    },
+    {
+      "type": "ALLOC",
+      "seq": 27,
+      "ts": 1009350,
+      "addr": "0x55a000001e22",
+      "size": 8,
+      "seq_id": 14,
+      "site": "malloc@intern_create:76",
+      "bugs": 0,
+      "stack": [
+        "0x4a752f",
+        "0x5d95ab",
+        "0x5848ff"
+      ],
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "BUG",
+      "seq": 28,
+      "ts": 1009568,
+      "addr": "0x55a000001d2c",
+      "size": 16,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'segment' InternedStr leaks",
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "BUG",
+      "seq": 29,
+      "ts": 1009933,
+      "addr": "0x55a000001e22",
+      "size": 8,
+      "seq_id": 0,
+      "site": "intern_release:86",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "ref_count check (> 0) never triggers free; 'segment' .data leaks",
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "ALLOC",
+      "seq": 30,
+      "ts": 1011379,
+      "addr": "0x55a000001f0e",
+      "size": 16,
+      "seq_id": 15,
+      "site": "malloc@vec_new:100",
+      "bugs": 0,
+      "stack": [
+        "0x43947c",
+        "0x4ea8b9",
+        "0x420dee"
+      ],
+      "live_bytes": 131,
+      "live_count": 11
+    },
+    {
+      "type": "ALLOC",
+      "seq": 31,
+      "ts": 1011664,
+      "addr": "0x55a000002014",
+      "size": 16,
+      "seq_id": 16,
+      "site": "malloc@vec_new:102",
+      "bugs": 0,
+      "stack": [
+        "0x5122aa",
+        "0x443c6f",
+        "0x4d80be"
+      ],
+      "live_bytes": 147,
+      "live_count": 12
+    },
+    {
+      "type": "REALLOC",
+      "seq": 32,
+      "ts": 1012474,
+      "addr": "0x55a000002414",
+      "size": 320,
+      "seq_id": 0,
+      "site": "realloc@vec_push:113",
+      "bugs": 0,
+      "old_ptr": "0x55a000002014",
+      "old_size": 16,
+      "new_size": 320,
+      "stack": [
+        "0x5423ae",
+        "0x4d9bac",
+        "0x69f2b5"
+      ],
+      "live_bytes": 451,
+      "live_count": 12
+    },
+    {
+      "type": "BUG",
+      "seq": 33,
+      "ts": 1012809,
+      "addr": "0x55a000002014",
+      "size": 4,
+      "seq_id": 0,
+      "site": "target_app.c:140",
+      "bugs": 0,
+      "bug": "USE_AFTER_FREE",
+      "detail": "cursor=0x55a000002014 points into old block; realloc moved to 0x55a000002414",
+      "live_bytes": 451,
+      "live_count": 12
+    },
+    {
+      "type": "FREE",
+      "seq": 34,
+      "ts": 1013091,
+      "addr": "0x55a000002414",
+      "size": 320,
+      "seq_id": 0,
+      "site": "free@vec_free:119",
+      "bugs": 0,
+      "stack": [
+        "0x69247c",
+        "0x5d5dd4"
+      ],
+      "live_bytes": 131,
+      "live_count": 11
+    },
+    {
+      "type": "FREE",
+      "seq": 35,
+      "ts": 1013244,
+      "addr": "0x55a000001f0e",
+      "size": 16,
+      "seq_id": 0,
+      "site": "free@vec_free:119",
+      "bugs": 0,
+      "stack": [
+        "0x50f3cb",
+        "0x48efb4"
+      ],
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "ALLOC",
+      "seq": 36,
+      "ts": 1014611,
+      "addr": "0x55a00000210f",
+      "size": 11,
+      "seq_id": 17,
+      "site": "malloc@safe_strdup_buggy:155",
+      "bugs": 0,
+      "stack": [
+        "0x627e9a",
+        "0x50d0c2",
+        "0x6fcf13"
+      ],
+      "live_bytes": 126,
+      "live_count": 11
+    },
+    {
+      "type": "BUG",
+      "seq": 37,
+      "ts": 1014990,
+      "addr": "0x55a00000210f",
+      "size": 11,
+      "seq_id": 0,
+      "site": "safe_strdup_buggy:157",
+      "bugs": 0,
+      "bug": "OVERFLOW",
+      "detail": "strcpy writes 12 bytes into 11-byte alloc; null terminator overflows canary",
+      "live_bytes": 126,
+      "live_count": 11
+    },
+    {
+      "type": "ALLOC",
+      "seq": 38,
+      "ts": 1015468,
+      "addr": "0x55a00000221b",
+      "size": 36,
+      "seq_id": 18,
+      "site": "malloc@safe_strdup_buggy:155",
+      "bugs": 0,
+      "stack": [
+        "0x598fc7",
+        "0x572af3",
+        "0x4e0959"
+      ],
+      "live_bytes": 162,
+      "live_count": 12
+    },
+    {
+      "type": "BUG",
+      "seq": 39,
+      "ts": 1015618,
+      "addr": "0x55a00000221b",
+      "size": 36,
+      "seq_id": 0,
+      "site": "safe_strdup_buggy:157",
+      "bugs": 0,
+      "bug": "OVERFLOW",
+      "detail": "strcpy writes 37 bytes into 36-byte alloc; null terminator overflows canary",
+      "live_bytes": 162,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 40,
+      "ts": 1016050,
+      "addr": "0x55a000002320",
+      "size": 15,
+      "seq_id": 19,
+      "site": "malloc@safe_strdup_buggy:155",
+      "bugs": 0,
+      "stack": [
+        "0x45d175",
+        "0x4303f4",
+        "0x47047d"
+      ],
+      "live_bytes": 177,
+      "live_count": 13
+    },
+    {
+      "type": "BUG",
+      "seq": 41,
+      "ts": 1016208,
+      "addr": "0x55a000002320",
+      "size": 15,
+      "seq_id": 0,
+      "site": "safe_strdup_buggy:157",
+      "bugs": 0,
+      "bug": "OVERFLOW",
+      "detail": "strcpy writes 16 bytes into 15-byte alloc; null terminator overflows canary",
+      "live_bytes": 177,
+      "live_count": 13
+    },
+    {
+      "type": "ALLOC",
+      "seq": 42,
+      "ts": 1016469,
+      "addr": "0x55a000002428",
+      "size": 22,
+      "seq_id": 20,
+      "site": "malloc@safe_strdup_buggy:155",
+      "bugs": 0,
+      "stack": [
+        "0x6b8d01",
+        "0x5b04ab",
+        "0x662b90"
+      ],
+      "live_bytes": 199,
+      "live_count": 14
+    },
+    {
+      "type": "BUG",
+      "seq": 43,
+      "ts": 1016581,
+      "addr": "0x55a000002428",
+      "size": 22,
+      "seq_id": 0,
+      "site": "safe_strdup_buggy:157",
+      "bugs": 0,
+      "bug": "OVERFLOW",
+      "detail": "strcpy writes 23 bytes into 22-byte alloc; null terminator overflows canary",
+      "live_bytes": 199,
+      "live_count": 14
+    },
+    {
+      "type": "FREE",
+      "seq": 44,
+      "ts": 1016858,
+      "addr": "0x55a00000210f",
+      "size": 11,
+      "seq_id": 0,
+      "site": "free@simulate_off_by_one_overflow:165",
+      "bugs": 0,
+      "stack": [
+        "0x586c73",
+        "0x662309"
+      ],
+      "live_bytes": 188,
+      "live_count": 13
+    },
+    {
+      "type": "FREE",
+      "seq": 45,
+      "ts": 1017177,
+      "addr": "0x55a00000221b",
+      "size": 36,
+      "seq_id": 0,
+      "site": "free@simulate_off_by_one_overflow:165",
+      "bugs": 0,
+      "stack": [
+        "0x61dd02",
+        "0x50172b"
+      ],
+      "live_bytes": 152,
+      "live_count": 12
+    },
+    {
+      "type": "FREE",
+      "seq": 46,
+      "ts": 1017540,
+      "addr": "0x55a000002320",
+      "size": 15,
+      "seq_id": 0,
+      "site": "free@simulate_off_by_one_overflow:165",
+      "bugs": 0,
+      "stack": [
+        "0x40bc1a",
+        "0x6b89c3"
+      ],
+      "live_bytes": 137,
+      "live_count": 11
+    },
+    {
+      "type": "FREE",
+      "seq": 47,
+      "ts": 1017678,
+      "addr": "0x55a000002428",
+      "size": 22,
+      "seq_id": 0,
+      "site": "free@simulate_off_by_one_overflow:165",
+      "bugs": 0,
+      "stack": [
+        "0x6ba124",
+        "0x625db8"
+      ],
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "ALLOC",
+      "seq": 48,
+      "ts": 1018694,
+      "addr": "0x55a000002530",
+      "size": 24,
+      "seq_id": 21,
+      "site": "malloc@config_parse:180",
+      "bugs": 0,
+      "stack": [
+        "0x690584",
+        "0x55c56f",
+        "0x4723ab"
+      ],
+      "live_bytes": 139,
+      "live_count": 11
+    },
+    {
+      "type": "ALLOC",
+      "seq": 49,
+      "ts": 1019096,
+      "addr": "0x55a000002612",
+      "size": 82,
+      "seq_id": 22,
+      "site": "malloc@config_parse:182",
+      "bugs": 0,
+      "stack": [
+        "0x4a1f41",
+        "0x5d09cf",
+        "0x40352b"
+      ],
+      "live_bytes": 221,
+      "live_count": 12
+    },
+    {
+      "type": "FREE",
+      "seq": 50,
+      "ts": 1019310,
+      "addr": "0x55a000002612",
+      "size": 82,
+      "seq_id": 0,
+      "site": "free@config_free:196",
+      "bugs": 0,
+      "stack": [
+        "0x60099a",
+        "0x4b6f08"
+      ],
+      "live_bytes": 139,
+      "live_count": 11
+    },
+    {
+      "type": "FREE",
+      "seq": 51,
+      "ts": 1019649,
+      "addr": "0x55a000002530",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@config_free:197",
+      "bugs": 0,
+      "stack": [
+        "0x46cf6f",
+        "0x6804eb"
+      ],
+      "live_bytes": 115,
+      "live_count": 10
+    },
+    {
+      "type": "ALLOC",
+      "seq": 52,
+      "ts": 1020188,
+      "addr": "0x55a000002713",
+      "size": 24,
+      "seq_id": 23,
+      "site": "malloc@config_parse:180",
+      "bugs": 0,
+      "stack": [
+        "0x66f95e",
+        "0x4cbaf5",
+        "0x49c81e"
+      ],
+      "live_bytes": 139,
+      "live_count": 11
+    },
+    {
+      "type": "ALLOC",
+      "seq": 53,
+      "ts": 1020450,
+      "addr": "0x55a000002817",
+      "size": 81,
+      "seq_id": 24,
+      "site": "malloc@config_parse:182",
+      "bugs": 0,
+      "stack": [
+        "0x62852f",
+        "0x61f150",
+        "0x40095e"
+      ],
+      "live_bytes": 220,
+      "live_count": 12
+    },
+    {
+      "type": "FREE",
+      "seq": 54,
+      "ts": 1020836,
+      "addr": "0x55a000002713",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@config_parse:188",
+      "bugs": 0,
+      "stack": [
+        "0x54bef9",
+        "0x5f4550"
+      ],
+      "live_bytes": 196,
+      "live_count": 11
+    },
+    {
+      "type": "BUG",
+      "seq": 55,
+      "ts": 1020925,
+      "addr": "0x55a000002817",
+      "size": 81,
+      "seq_id": 0,
+      "site": "config_parse:188",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "early return frees cfg struct but leaks cfg->buf (81B); input='port=8080!invalid'",
+      "live_bytes": 196,
+      "live_count": 11
+    },
+    {
+      "type": "ALLOC",
+      "seq": 56,
+      "ts": 1021390,
+      "addr": "0x55a000002907",
+      "size": 24,
+      "seq_id": 25,
+      "site": "malloc@config_parse:180",
+      "bugs": 0,
+      "stack": [
+        "0x53ae4f",
+        "0x4f532f",
+        "0x43b50b"
+      ],
+      "live_bytes": 220,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 57,
+      "ts": 1021860,
+      "addr": "0x55a000002a0f",
+      "size": 75,
+      "seq_id": 26,
+      "site": "malloc@config_parse:182",
+      "bugs": 0,
+      "stack": [
+        "0x450a5b",
+        "0x457b58",
+        "0x6ed792"
+      ],
+      "live_bytes": 295,
+      "live_count": 13
+    },
+    {
+      "type": "FREE",
+      "seq": 58,
+      "ts": 1022188,
+      "addr": "0x55a000002907",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@config_parse:188",
+      "bugs": 0,
+      "stack": [
+        "0x446dfa",
+        "0x6217db"
+      ],
+      "live_bytes": 271,
+      "live_count": 12
+    },
+    {
+      "type": "BUG",
+      "seq": 59,
+      "ts": 1022332,
+      "addr": "0x55a000002a0f",
+      "size": 75,
+      "seq_id": 0,
+      "site": "config_parse:188",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "early return frees cfg struct but leaks cfg->buf (75B); input='timeout=30!'",
+      "live_bytes": 271,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 60,
+      "ts": 1022855,
+      "addr": "0x55a000002b08",
+      "size": 24,
+      "seq_id": 27,
+      "site": "malloc@config_parse:180",
+      "bugs": 0,
+      "stack": [
+        "0x632ffb",
+        "0x4a9170",
+        "0x50f6b0"
+      ],
+      "live_bytes": 295,
+      "live_count": 13
+    },
+    {
+      "type": "ALLOC",
+      "seq": 61,
+      "ts": 1023345,
+      "addr": "0x55a000002c21",
+      "size": 74,
+      "seq_id": 28,
+      "site": "malloc@config_parse:182",
+      "bugs": 0,
+      "stack": [
+        "0x5b14b1",
+        "0x4d8e1a",
+        "0x6283d3"
+      ],
+      "live_bytes": 369,
+      "live_count": 14
+    },
+    {
+      "type": "FREE",
+      "seq": 62,
+      "ts": 1023527,
+      "addr": "0x55a000002c21",
+      "size": 74,
+      "seq_id": 0,
+      "site": "free@config_free:196",
+      "bugs": 0,
+      "stack": [
+        "0x6da0f4",
+        "0x53f328"
+      ],
+      "live_bytes": 295,
+      "live_count": 13
+    },
+    {
+      "type": "FREE",
+      "seq": 63,
+      "ts": 1023811,
+      "addr": "0x55a000002b08",
+      "size": 24,
+      "seq_id": 0,
+      "site": "free@config_free:197",
+      "bugs": 0,
+      "stack": [
+        "0x6afceb",
+        "0x69979a"
+      ],
+      "live_bytes": 271,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 64,
+      "ts": 1024515,
+      "addr": "0x55a000002d17",
+      "size": 96,
+      "seq_id": 29,
+      "site": "malloc@simulate_interior_pointer_free:213",
+      "bugs": 0,
+      "stack": [
+        "0x611ff6",
+        "0x5ce526",
+        "0x47be88"
+      ],
+      "live_bytes": 367,
+      "live_count": 13
+    },
+    {
+      "type": "ALLOC",
+      "seq": 65,
+      "ts": 1024710,
+      "addr": "0x55a000002e0f",
+      "size": 128,
+      "seq_id": 30,
+      "site": "malloc@simulate_interior_pointer_free:216",
+      "bugs": 0,
+      "stack": [
+        "0x441900",
+        "0x55a331",
+        "0x4158a0"
+      ],
+      "live_bytes": 495,
+      "live_count": 14
+    },
+    {
+      "type": "FREE",
+      "seq": 66,
+      "ts": 1025091,
+      "addr": "0x55a000002e0f",
+      "size": 128,
+      "seq_id": 0,
+      "site": "result_cleanup:207",
+      "bugs": 0,
+      "stack": [
+        "0x637373",
+        "0x4eba33"
+      ],
+      "live_bytes": 367,
+      "live_count": 13
+    },
+    {
+      "type": "BUG",
+      "seq": 67,
+      "ts": 1025472,
+      "addr": "0x55a000002d1b",
+      "size": 0,
+      "seq_id": 0,
+      "site": "result_cleanup:207",
+      "bugs": 0,
+      "bug": "INVALID_FREE",
+      "detail": "free() called on &result.msg \u2014 interior pointer of Result struct (offset +4); not a heap base",
+      "live_bytes": 367,
+      "live_count": 13
+    },
+    {
+      "type": "FREE",
+      "seq": 68,
+      "ts": 1025664,
+      "addr": "0x55a000002d17",
+      "size": 96,
+      "seq_id": 0,
+      "site": "free@simulate_interior_pointer_free:225",
+      "bugs": 0,
+      "stack": [
+        "0x4075d0",
+        "0x448b26"
+      ],
+      "live_bytes": 271,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 69,
+      "ts": 1026274,
+      "addr": "0x55a000002f2d",
+      "size": 24,
+      "seq_id": 31,
+      "site": "malloc@pool_create:232",
+      "bugs": 0,
+      "stack": [
+        "0x4ea6fb",
+        "0x445049",
+        "0x4202ab"
+      ],
+      "live_bytes": 295,
+      "live_count": 13
+    },
+    {
+      "type": "ALLOC",
+      "seq": 70,
+      "ts": 1026390,
+      "addr": "0x55a000003015",
+      "size": 72,
+      "seq_id": 32,
+      "site": "malloc@pool_alloc:243",
+      "bugs": 0,
+      "stack": [
+        "0x60e7ef",
+        "0x4f3b77",
+        "0x51d292"
+      ],
+      "live_bytes": 367,
+      "live_count": 14
+    },
+    {
+      "type": "BUG",
+      "seq": 71,
+      "ts": 1026718,
+      "addr": "0x55a000003015",
+      "size": 72,
+      "seq_id": 0,
+      "site": "target_app.c:278",
+      "bugs": 0,
+      "bug": "USE_AFTER_FREE",
+      "detail": "ABA: object recycled to pool then re-issued; stale holder 'a' aliases live holder 'b'; *a=0xDEAD corrupts *b",
+      "live_bytes": 367,
+      "live_count": 14
+    },
+    {
+      "type": "FREE",
+      "seq": 72,
+      "ts": 1026907,
+      "addr": "0x55a000003015",
+      "size": 72,
+      "seq_id": 0,
+      "site": "pool_destroy:260",
+      "bugs": 0,
+      "stack": [
+        "0x6282cf",
+        "0x4877cc"
+      ],
+      "live_bytes": 295,
+      "live_count": 13
+    },
+    {
+      "type": "FREE",
+      "seq": 73,
+      "ts": 1027279,
+      "addr": "0x55a000002f2d",
+      "size": 24,
+      "seq_id": 0,
+      "site": "pool_destroy:261",
+      "bugs": 0,
+      "stack": [
+        "0x64e0a6",
+        "0x5e403d"
+      ],
+      "live_bytes": 271,
+      "live_count": 12
+    },
+    {
+      "type": "ALLOC",
+      "seq": 74,
+      "ts": 1027991,
+      "addr": "0x55a00000310f",
+      "size": 23,
+      "seq_id": 33,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x5a0d45",
+        "0x4c2fad",
+        "0x46096f"
+      ],
+      "live_bytes": 294,
+      "live_count": 13
+    },
+    {
+      "type": "BUG",
+      "seq": 75,
+      "ts": 1028120,
+      "addr": "0x55a00000310f",
+      "size": 23,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 23B leaked per log call (23B \u00d7 6 calls = 130B total)",
+      "live_bytes": 294,
+      "live_count": 13
+    },
+    {
+      "type": "ALLOC",
+      "seq": 76,
+      "ts": 1028510,
+      "addr": "0x55a00000322a",
+      "size": 19,
+      "seq_id": 34,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x56accf",
+        "0x5b1be9",
+        "0x5a4f7f"
+      ],
+      "live_bytes": 313,
+      "live_count": 14
+    },
+    {
+      "type": "BUG",
+      "seq": 77,
+      "ts": 1028829,
+      "addr": "0x55a00000322a",
+      "size": 19,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 19B leaked per log call (19B \u00d7 6 calls = 130B total)",
+      "live_bytes": 313,
+      "live_count": 14
+    },
+    {
+      "type": "ALLOC",
+      "seq": 78,
+      "ts": 1029026,
+      "addr": "0x55a00000332e",
+      "size": 26,
+      "seq_id": 35,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x6b1867",
+        "0x69d236",
+        "0x695b02"
+      ],
+      "live_bytes": 339,
+      "live_count": 15
+    },
+    {
+      "type": "BUG",
+      "seq": 79,
+      "ts": 1029156,
+      "addr": "0x55a00000332e",
+      "size": 26,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 26B leaked per log call (26B \u00d7 6 calls = 130B total)",
+      "live_bytes": 339,
+      "live_count": 15
+    },
+    {
+      "type": "ALLOC",
+      "seq": 80,
+      "ts": 1029532,
+      "addr": "0x55a000003403",
+      "size": 22,
+      "seq_id": 36,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x6e9b0d",
+        "0x55b722",
+        "0x46fe43"
+      ],
+      "live_bytes": 361,
+      "live_count": 16
+    },
+    {
+      "type": "BUG",
+      "seq": 81,
+      "ts": 1029739,
+      "addr": "0x55a000003403",
+      "size": 22,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 22B leaked per log call (22B \u00d7 6 calls = 130B total)",
+      "live_bytes": 361,
+      "live_count": 16
+    },
+    {
+      "type": "ALLOC",
+      "seq": 82,
+      "ts": 1030006,
+      "addr": "0x55a00000350c",
+      "size": 22,
+      "seq_id": 37,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x625281",
+        "0x5cb615",
+        "0x48f8bf"
+      ],
+      "live_bytes": 383,
+      "live_count": 17
+    },
+    {
+      "type": "BUG",
+      "seq": 83,
+      "ts": 1030302,
+      "addr": "0x55a00000350c",
+      "size": 22,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 22B leaked per log call (22B \u00d7 6 calls = 130B total)",
+      "live_bytes": 383,
+      "live_count": 17
+    },
+    {
+      "type": "ALLOC",
+      "seq": 84,
+      "ts": 1030614,
+      "addr": "0x55a00000360b",
+      "size": 18,
+      "seq_id": 38,
+      "site": "strdup@log_event_buggy:293",
+      "bugs": 0,
+      "stack": [
+        "0x5d9bb2",
+        "0x4ffcd4",
+        "0x44d31b"
+      ],
+      "live_bytes": 401,
+      "live_count": 18
+    },
+    {
+      "type": "BUG",
+      "seq": 85,
+      "ts": 1030920,
+      "addr": "0x55a00000360b",
+      "size": 18,
+      "seq_id": 0,
+      "site": "log_event_buggy:293",
+      "bugs": 0,
+      "bug": "LEAK",
+      "detail": "strdup() return value discarded; 18B leaked per log call (18B \u00d7 6 calls = 130B total)",
+      "live_bytes": 401,
+      "live_count": 18
+    }
+  ],
+  "stats": {
+    "total_allocs": 38,
+    "total_frees": 20,
+    "total_reallocs": 1,
+    "total_bytes_allocated": 1209,
+    "total_bytes_freed": 1112,
+    "peak_live_bytes": 495,
+    "current_live_bytes": 401,
+    "current_live_count": 18,
+    "bugs_detected": 26,
+    "canary_violations": 5,
+    "double_frees": 0,
+    "use_after_frees": 2
+  }
+}
