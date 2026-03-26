@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MemAnalyzer v2 — Introspection Engine Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Barlow+Condensed:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* ── DESIGN: Industrial/Utilitarian — CRT scanline dark, amber accent ──
+   The aesthetic of a serious systems tool. Monospaced data, tight grids,
+   amber phosphor glow like an old oscilloscope screen. */
+
+:root {
+  --bg:        #070709;
+  --surface:   #0c0c10;
+  --card:      #111118;
+  --border:    #1c1c28;
+  --border2:   #252535;
+  --amber:     #ffb300;
+  --amber-dim: #c87800;
+  --green:     #39d353;
+  --red:       #f85149;
+  --blue:      #58a6ff;
+  --purple:    #bc8cff;
+  --cyan:      #39c5cf;
+  --text:      #cdd9e5;
+  --muted:     #545d68;
+  --muted2:    #373e47;
+  --glow-a:    rgba(255,179,0,0.12);
+  --glow-r:    rgba(248,81,73,0.12);
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  min-height: 100vh;
+  /* CRT scanline effect */
+  background-image: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.08) 2px,
+    rgba(0,0,0,0.08) 4px
+  );
+}
+
+/* Noise overlay */
+body::after {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  opacity:.5;
+}
+
+/* ── LAYOUT ── */
+.shell { position:relative; z-index:1; max-width:1600px; margin:0 auto; padding:0 24px 80px; }
+
+/* ── HEADER ── */
+.topbar {
+  display:flex; align-items:stretch;
+  border-bottom:1px solid var(--border2);
+  margin-bottom:0;
+}
+.topbar-brand {
+  display:flex; align-items:center; gap:16px;
+  padding:16px 24px 16px 0;
+  border-right:1px solid var(--border2);
+  margin-right:24px; flex-shrink:0;
+}
+.brand-sigil {
+  font-family:'Barlow Condensed',sans-serif;
+  font-size:28px; font-weight:900;
+  color:var(--amber);
+  text-shadow:0 0 20px rgba(255,179,0,0.5);
+  letter-spacing:-1px;
+  line-height:1;
+}
+.brand-sub {
+  font-size:9px; color:var(--muted);
+  letter-spacing:2px; text-transform:uppercase;
+  line-height:1.6;
+}
+.brand-sub span { color:var(--amber-dim); }
+
+.topbar-stats {
+  display:flex; flex:1; align-items:stretch;
+}
+.ts-cell {
+  flex:1; padding:10px 18px;
+  border-right:1px solid var(--border);
+  display:flex; flex-direction:column; justify-content:center;
+  transition: background 0.2s;
+}
+.ts-cell:last-child { border-right:none; }
+.ts-cell:hover { background:rgba(255,255,255,0.02); }
+.ts-label { font-size:9px; color:var(--muted); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:4px; }
+.ts-val { font-size:22px; font-weight:700; line-height:1; font-family:'Barlow Condensed',sans-serif; }
+.ts-val.amber  { color:var(--amber);  text-shadow:0 0 12px rgba(255,179,0,0.4); }
+.ts-val.green  { color:var(--green);  }
+.ts-val.red    { color:var(--red);    text-shadow:0 0 12px rgba(248,81,73,0.4); }
+.ts-val.blue   { color:var(--blue);   }
+.ts-val.purple { color:var(--purple); }
+.ts-sub { font-size:9px; color:var(--muted); margin-top:3px; }
+
+.topbar-controls {
+  display:flex; align-items:center; gap:10px; padding:0 0 0 20px;
+  border-left:1px solid var(--border2); margin-left:20px;
+}
+.btn {
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px; font-weight:600;
+  text-transform:uppercase; letter-spacing:1px;
+  padding:8px 14px; border-radius:3px; cursor:pointer;
+  border:1px solid var(--border2); background:transparent;
+  color:var(--muted); transition:all 0.15s;
+}
+.btn:hover { border-color:var(--amber); color:var(--amber); background:var(--glow-a); }
+.btn.primary { border-color:var(--amber-dim); color:var(--amber); }
+.btn.primary:hover { background:rgba(255,179,0,0.15); }
+input[type=file]{display:none}
+
+/* ── STATUS BAR ── */
+.statusbar {
+  display:flex; align-items:center; gap:0;
+  background:var(--surface); border-bottom:1px solid var(--border);
+  padding:5px 0; font-size:10px; color:var(--muted);
+  overflow:hidden;
+}
+.sb-item { padding:0 16px; border-right:1px solid var(--border); white-space:nowrap; }
+.sb-item.live { color:var(--green); }
+.sb-item span { color:var(--text); }
+.sb-dot { display:inline-block; width:5px; height:5px; border-radius:50%;
+  background:var(--green); margin-right:6px; animation:blink 2s step-end infinite; }
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
+
+/* ── MAIN GRID ── */
+.grid {
+  display:grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: auto;
+  gap:1px;
+  background:var(--border);
+  border:1px solid var(--border);
+  margin-top:1px;
+}
+.panel {
+  background:var(--card);
+  padding:18px 20px;
+  min-height:0;
+}
+.panel.span2 { grid-column: span 2; }
+.panel.span3 { grid-column: span 3; }
+
+.ph { /* panel header */
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:14px; padding-bottom:10px;
+  border-bottom:1px solid var(--border);
+}
+.ph-title {
+  font-family:'Barlow Condensed',sans-serif;
+  font-size:12px; font-weight:700;
+  text-transform:uppercase; letter-spacing:2px;
+  color:var(--muted); display:flex; align-items:center; gap:8px;
+}
+.ph-title::before {
+  content:''; display:block; width:3px; height:12px;
+  background:var(--amber); border-radius:1px;
+}
+.ph-badge {
+  font-size:9px; color:var(--muted);
+  background:rgba(255,255,255,0.03); border:1px solid var(--border2);
+  padding:2px 8px; border-radius:2px; letter-spacing:1px;
+}
+
+/* ── BUG SEVERITY TABLE ── */
+.bug-table { width:100%; border-collapse:collapse; font-size:11px; }
+.bug-table th { text-align:left; font-size:9px; color:var(--muted);
+  text-transform:uppercase; letter-spacing:1px; padding:4px 8px;
+  border-bottom:1px solid var(--border); font-weight:400; }
+.bug-table td { padding:6px 8px; border-bottom:1px solid rgba(28,28,40,0.5); vertical-align:top; }
+.bug-table tr:last-child td { border-bottom:none; }
+.bug-table tr:hover td { background:rgba(255,255,255,0.02); }
+.bt { /* bug type badge */
+  display:inline-block; font-size:8px; font-weight:700;
+  padding:1px 6px; border-radius:2px;
+  text-transform:uppercase; letter-spacing:0.5px; white-space:nowrap;
+}
+.bt.leak     { background:rgba(255,179,0,0.12); color:var(--amber); border:1px solid rgba(255,179,0,0.25); }
+.bt.overflow { background:rgba(248,81,73,0.12);  color:var(--red);   border:1px solid rgba(248,81,73,0.25); }
+.bt.uaf      { background:rgba(248,81,73,0.15);  color:var(--red);   border:1px solid rgba(248,81,73,0.3);  }
+.bt.dbl      { background:rgba(188,140,255,0.12);color:var(--purple);border:1px solid rgba(188,140,255,0.25);}
+.bt.inv      { background:rgba(88,166,255,0.12); color:var(--blue);  border:1px solid rgba(88,166,255,0.25);}
+.bt.stale    { background:rgba(57,197,207,0.12); color:var(--cyan);  border:1px solid rgba(57,197,207,0.25);}
+
+.addr-mono { font-size:10px; color:var(--amber-dim); }
+.detail-txt { font-size:9px; color:var(--muted); line-height:1.5; margin-top:2px; max-width:320px; }
+.bug-scroll { max-height:320px; overflow-y:auto; }
+.bug-scroll::-webkit-scrollbar { width:3px; }
+.bug-scroll::-webkit-scrollbar-thumb { background:var(--border2); }
+
+/* ── CHARTS ── */
+.chart-host { width:100%; overflow:visible; display:block; }
+.axis text { fill:var(--muted); font-family:'IBM Plex Mono',monospace; font-size:9px; }
+.axis path,.axis line { stroke:var(--border2); }
+.grid-line { stroke:var(--border); stroke-dasharray:2,4; }
+
+/* ── HEAP TREEMAP ── */
+#heap-host { width:100%; }
+
+/* ── EVENT LOG ── */
+.evlog {
+  height:140px; overflow-y:auto; font-size:10px; line-height:1.9;
+  color:var(--muted);
+}
+.evlog::-webkit-scrollbar { width:3px; }
+.evlog::-webkit-scrollbar-thumb { background:var(--border2); }
+.evlog-line { display:flex; gap:10px; padding:0 2px; }
+.evlog-line:hover { background:rgba(255,255,255,0.02); }
+.el-ts  { color:var(--border2); flex-shrink:0; width:70px; }
+.el-op  { flex-shrink:0; width:60px; font-weight:600; }
+.el-op.A  { color:var(--green); }
+.el-op.F  { color:var(--blue); }
+.el-op.R  { color:var(--purple); }
+.el-op.B  { color:var(--red); }
+.el-addr { color:var(--amber-dim); flex-shrink:0; width:130px; }
+.el-rest { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ── TOOLTIP ── */
+.tip {
+  position:fixed; z-index:9999; pointer-events:none;
+  background:rgba(7,7,9,0.97); border:1px solid var(--border2);
+  padding:10px 14px; font-size:10px; line-height:1.8;
+  max-width:300px; opacity:0; transition:opacity 0.1s;
+  box-shadow:0 4px 24px rgba(0,0,0,0.6);
+}
+.tip.on { opacity:1; }
+.tip-h { color:var(--amber); font-weight:600; font-size:11px; margin-bottom:4px; }
+.tip-r { display:flex; justify-content:space-between; gap:20px; }
+.tip-r span:first-child { color:var(--muted); }
+.tip-r span:last-child  { color:var(--text); }
+
+/* ── CALL SITE MAP ── */
+.site-bar { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+.site-name { font-size:10px; color:var(--text); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.site-track { flex:2; height:6px; background:var(--border); border-radius:1px; overflow:hidden; }
+.site-fill  { height:100%; border-radius:1px; background:var(--amber); transition:width 0.8s; }
+.site-count { font-size:9px; color:var(--muted); flex-shrink:0; width:30px; text-align:right; }
+
+/* ── FRAGMENTATION VIZ ── */
+#frag-host { width:100%; display:block; }
+
+/* Loading state */
+.loading { display:flex; align-items:center; justify-content:center;
+  height:180px; color:var(--muted); flex-direction:column; gap:12px; }
+.loading-spin {
+  width:24px; height:24px; border:2px solid var(--border2);
+  border-top-color:var(--amber); border-radius:50%;
+  animation:spin 0.8s linear infinite;
+}
+@keyframes spin{ to{transform:rotate(360deg)} }
+.empty-msg { text-align:center; color:var(--muted); font-size:11px; padding:32px; line-height:1.8; }
+.empty-msg .cmd { color:var(--amber); background:rgba(255,179,0,0.07); padding:6px 12px; display:inline-block; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div>
+        <div class="brand-sigil">MEM<br>ANALYZER</div>
+        <div class="brand-sub">v2.0 · <span>PSU Systems</span><br>Introspection Engine</div>
+      </div>
+    </div>
+    <div class="topbar-stats">
+      <div class="ts-cell">
+        <div class="ts-label">Total Allocs</div>
+        <div class="ts-val amber" id="sv-allocs">—</div>
+        <div class="ts-sub" id="sv-alloc-b">— bytes</div>
+      </div>
+      <div class="ts-cell">
+        <div class="ts-label">Freed</div>
+        <div class="ts-val green" id="sv-frees">—</div>
+        <div class="ts-sub" id="sv-free-pct">— %</div>
+      </div>
+      <div class="ts-cell">
+        <div class="ts-label">Leaked</div>
+        <div class="ts-val red" id="sv-leaks">—</div>
+        <div class="ts-sub" id="sv-leak-b">— bytes</div>
+      </div>
+      <div class="ts-cell">
+        <div class="ts-label">Bugs</div>
+        <div class="ts-val red" id="sv-bugs">—</div>
+        <div class="ts-sub" id="sv-bug-types">—</div>
+      </div>
+      <div class="ts-cell">
+        <div class="ts-label">Peak Heap</div>
+        <div class="ts-val blue" id="sv-peak">—</div>
+        <div class="ts-sub" id="sv-reallocs">— reallocs</div>
+      </div>
+      <div class="ts-cell">
+        <div class="ts-label">Canary Hits</div>
+        <div class="ts-val purple" id="sv-canary">—</div>
+        <div class="ts-sub">overflow · underflow</div>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <button class="btn primary" onclick="loadDemo()">▶ Demo</button>
+      <button class="btn" onclick="document.getElementById('fi').click()">Load JSON</button>
+      <input type="file" id="fi" accept=".json">
+    </div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div class="statusbar">
+    <div class="sb-item live"><span class="sb-dot"></span><span id="sb-status">No trace loaded</span></div>
+    <div class="sb-item">Engine: <span>GCC --wrap interceptor + shadow heap</span></div>
+    <div class="sb-item">Canary: <span>0xDEADBEEFCAFEBABE</span></div>
+    <div class="sb-item">Guard: <span>8 bytes pre/post</span></div>
+    <div class="sb-item" id="sb-ts">Trace span: <span>—</span></div>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="grid">
+
+    <!-- [0] Timeline — full width -->
+    <div class="panel span3">
+      <div class="ph">
+        <div class="ph-title">Heap Timeline — Live Bytes Over Execution</div>
+        <div class="ph-badge" id="tl-badge">no data</div>
+      </div>
+      <div id="timeline-host"><div class="loading"><div class="loading-spin"></div><span>Waiting for trace…</span></div></div>
+    </div>
+
+    <!-- [1] Bug Report — 2 cols -->
+    <div class="panel span2">
+      <div class="ph">
+        <div class="ph-title">Bug Report — Classified Defects</div>
+        <div class="ph-badge" id="bug-badge">0 issues</div>
+      </div>
+      <div class="bug-scroll" id="bug-host">
+        <div class="empty-msg">Load a trace to see classified memory defects.</div>
+      </div>
+    </div>
+
+    <!-- [2] Call Site Heatmap -->
+    <div class="panel">
+      <div class="ph">
+        <div class="ph-title">Allocation Hotspots</div>
+        <div class="ph-badge">by call site</div>
+      </div>
+      <div id="hotspot-host">
+        <div class="empty-msg">—</div>
+      </div>
+    </div>
+
+    <!-- [3] Size Distribution -->
+    <div class="panel">
+      <div class="ph">
+        <div class="ph-title">Size Distribution</div>
+        <div class="ph-badge">histogram</div>
+      </div>
+      <div id="size-host"><div class="loading" style="height:160px"><div class="loading-spin"></div></div></div>
+    </div>
+
+    <!-- [4] Fragmentation Map -->
+    <div class="panel">
+      <div class="ph">
+        <div class="ph-title">Heap Fragmentation</div>
+        <div class="ph-badge" id="frag-badge">—</div>
+      </div>
+      <div id="frag-outer"><div class="loading" style="height:160px"><div class="loading-spin"></div></div></div>
+    </div>
+
+    <!-- [5] Realloc Chain -->
+    <div class="panel">
+      <div class="ph">
+        <div class="ph-title">Realloc Pressure</div>
+        <div class="ph-badge">growth patterns</div>
+      </div>
+      <div id="realloc-host"><div class="empty-msg">—</div></div>
+    </div>
+
+    <!-- [6] Event Log — full width -->
+    <div class="panel span3">
+      <div class="ph">
+        <div class="ph-title">Raw Event Stream</div>
+        <div class="ph-badge" id="log-badge">0 events</div>
+      </div>
+      <div class="evlog" id="evlog"></div>
+    </div>
+
+  </div><!-- /grid -->
+</div><!-- /shell -->
+
+<!-- TOOLTIP -->
+<div class="tip" id="tip"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+// DEMO DATA (embedded) — generated from the buggy C program
+// ════════════════════════════════════════════════════════════
+const DEMO_DATA = {"events":[{"type":"ALLOC","seq":1,"ts":1000620,"addr":"0x55a000001310","size":24,"seq_id":1,"site":"calloc@create_event_array:42","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":24,"live_count":1},{"type":"ALLOC","seq":2,"ts":1000780,"addr":"0x55a000001420","size":32,"seq_id":2,"site":"malloc@create_event_array:47","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":56,"live_count":2},{"type":"ALLOC","seq":3,"ts":1000900,"addr":"0x55a000001530","size":32,"seq_id":3,"site":"malloc@create_event_array:47","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":88,"live_count":3},{"type":"ALLOC","seq":4,"ts":1001020,"addr":"0x55a000001640","size":32,"seq_id":4,"site":"malloc@create_event_array:47","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":120,"live_count":4},{"type":"FREE","seq":5,"ts":1001170,"addr":"0x55a000001530","size":32,"seq_id":0,"site":"free@main:196","bugs":0,"stack":["0x5befd7","0x4e5c23"],"live_bytes":88,"live_count":3},{"type":"FREE","seq":6,"ts":1001250,"addr":"0x55a000001640","size":32,"seq_id":0,"site":"free@main:196","bugs":0,"stack":["0x5befd7","0x4e5c23"],"live_bytes":56,"live_count":2},{"type":"FREE","seq":7,"ts":1001330,"addr":"0x55a000001420","size":32,"seq_id":0,"site":"free@main:196","bugs":0,"stack":["0x5befd7","0x4e5c23"],"live_bytes":24,"live_count":1},{"type":"BUG","seq":8,"ts":1001560,"addr":"0x55a000001310","size":24,"seq_id":0,"site":"free@main:197","bugs":0,"bug":"OVERFLOW","detail":"calloc(3,sizeof(char*)) wrote 3*sizeof(Event) bytes into 3*8=24 byte alloc","live_bytes":24,"live_count":1},{"type":"FREE","seq":9,"ts":1001700,"addr":"0x55a000001310","size":24,"seq_id":0,"site":"free@main:197","bugs":16,"stack":["0x5befd7","0x4e5c23"],"live_bytes":0,"live_count":0},{"type":"ALLOC","seq":10,"ts":1002660,"addr":"0x55a000001760","size":16,"seq_id":5,"site":"malloc@intern_create:74","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":16,"live_count":1},{"type":"ALLOC","seq":11,"ts":1002810,"addr":"0x55a000001870","size":7,"seq_id":6,"site":"malloc@intern_create:76","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":23,"live_count":2},{"type":"BUG","seq":12,"ts":1002900,"addr":"0x55a000001760","size":16,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'kernel' InternedStr leaks","live_bytes":23,"live_count":2},{"type":"BUG","seq":13,"ts":1003000,"addr":"0x55a000001870","size":7,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'kernel' .data leaks","live_bytes":23,"live_count":2},{"type":"ALLOC","seq":14,"ts":1003100,"addr":"0x55a000001980","size":16,"seq_id":7,"site":"malloc@intern_create:74","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":39,"live_count":3},{"type":"ALLOC","seq":15,"ts":1003250,"addr":"0x55a000001a90","size":7,"seq_id":8,"site":"malloc@intern_create:76","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":46,"live_count":4},{"type":"BUG","seq":16,"ts":1003340,"addr":"0x55a000001980","size":16,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'malloc' InternedStr leaks","live_bytes":46,"live_count":4},{"type":"BUG","seq":17,"ts":1003440,"addr":"0x55a000001a90","size":7,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'malloc' .data leaks","live_bytes":46,"live_count":4},{"type":"ALLOC","seq":18,"ts":1003540,"addr":"0x55a000001ba0","size":16,"seq_id":9,"site":"malloc@intern_create:74","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":62,"live_count":5},{"type":"ALLOC","seq":19,"ts":1003690,"addr":"0x55a000001cb0","size":5,"seq_id":10,"site":"malloc@intern_create:76","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":67,"live_count":6},{"type":"BUG","seq":20,"ts":1003780,"addr":"0x55a000001ba0","size":16,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'free' InternedStr leaks","live_bytes":67,"live_count":6},{"type":"BUG","seq":21,"ts":1003880,"addr":"0x55a000001cb0","size":5,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'free' .data leaks","live_bytes":67,"live_count":6},{"type":"ALLOC","seq":22,"ts":1003980,"addr":"0x55a000001dc0","size":16,"seq_id":11,"site":"malloc@intern_create:74","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":83,"live_count":7},{"type":"ALLOC","seq":23,"ts":1004130,"addr":"0x55a000001ed0","size":8,"seq_id":12,"site":"malloc@intern_create:76","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":91,"live_count":8},{"type":"BUG","seq":24,"ts":1004220,"addr":"0x55a000001dc0","size":16,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'pointer' InternedStr leaks","live_bytes":91,"live_count":8},{"type":"BUG","seq":25,"ts":1004320,"addr":"0x55a000001ed0","size":8,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'pointer' .data leaks","live_bytes":91,"live_count":8},{"type":"ALLOC","seq":26,"ts":1004420,"addr":"0x55a000001fe0","size":16,"seq_id":13,"site":"malloc@intern_create:74","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":107,"live_count":9},{"type":"ALLOC","seq":27,"ts":1004570,"addr":"0x55a0000020f0","size":8,"seq_id":14,"site":"malloc@intern_create:76","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":115,"live_count":10},{"type":"BUG","seq":28,"ts":1004660,"addr":"0x55a000001fe0","size":16,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'segment' InternedStr leaks","live_bytes":115,"live_count":10},{"type":"BUG","seq":29,"ts":1004760,"addr":"0x55a0000020f0","size":8,"seq_id":0,"site":"intern_release:86","bugs":0,"bug":"LEAK","detail":"ref_count check (> 0) never triggers free; 'segment' .data leaks","live_bytes":115,"live_count":10},{"type":"ALLOC","seq":30,"ts":1006160,"addr":"0x55a000002210","size":16,"seq_id":15,"site":"malloc@vec_new:100","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":131,"live_count":11},{"type":"ALLOC","seq":31,"ts":1006310,"addr":"0x55a000002320","size":16,"seq_id":16,"site":"malloc@vec_new:102","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":147,"live_count":12},{"type":"REALLOC","seq":32,"ts":1006510,"addr":"0x55a000002830","size":320,"seq_id":0,"site":"realloc@vec_push:113","bugs":0,"old_ptr":"0x55a000002320","old_size":16,"new_size":320,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":451,"live_count":12},{"type":"BUG","seq":33,"ts":1006640,"addr":"0x55a000002320","size":4,"seq_id":0,"site":"target_app.c:140","bugs":0,"bug":"USE_AFTER_FREE","detail":"cursor=0x55a000002320 points into old block; realloc moved to 0x55a000002830","live_bytes":451,"live_count":12},{"type":"FREE","seq":34,"ts":1006740,"addr":"0x55a000002830","size":320,"seq_id":0,"site":"free@vec_free:119","bugs":0,"stack":["0x5befd7","0x4e5c23"],"live_bytes":131,"live_count":11},{"type":"FREE","seq":35,"ts":1006820,"addr":"0x55a000002210","size":16,"seq_id":0,"site":"free@vec_free:119","bugs":0,"stack":["0x5befd7","0x4e5c23"],"live_bytes":115,"live_count":10},{"type":"ALLOC","seq":36,"ts":1007720,"addr":"0x55a000002940","size":10,"seq_id":17,"site":"malloc@safe_strdup_buggy:155","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":125,"live_count":11},{"type":"BUG","seq":37,"ts":1007820,"addr":"0x55a000002940","size":10,"seq_id":0,"site":"safe_strdup_buggy:157","bugs":0,"bug":"OVERFLOW","detail":"strcpy writes 11 bytes into 10-byte alloc; null terminator overflows canary","live_bytes":125,"live_count":11},{"type":"ALLOC","seq":38,"ts":1007920,"addr":"0x55a000002a50","size":35,"seq_id":18,"site":"malloc@safe_strdup_buggy:155","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":160,"live_count":12},{"type":"BUG","seq":39,"ts":1008020,"addr":"0x55a000002a50","size":35,"seq_id":0,"site":"safe_strdup_buggy:157","bugs":0,"bug":"OVERFLOW","detail":"strcpy writes 36 bytes into 35-byte alloc; null terminator overflows canary","live_bytes":160,"live_count":12},{"type":"ALLOC","seq":40,"ts":1008120,"addr":"0x55a000002b60","size":14,"seq_id":19,"site":"malloc@safe_strdup_buggy:155","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":174,"live_count":13},{"type":"BUG","seq":41,"ts":1008220,"addr":"0x55a000002b60","size":14,"seq_id":0,"site":"safe_strdup_buggy:157","bugs":0,"bug":"OVERFLOW","detail":"strcpy writes 15 bytes into 14-byte alloc; null terminator overflows canary","live_bytes":174,"live_count":13},{"type":"ALLOC","seq":42,"ts":1008320,"addr":"0x55a000002c70","size":22,"seq_id":20,"site":"malloc@safe_strdup_buggy:155","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":196,"live_count":14},{"type":"BUG","seq":43,"ts":1008420,"addr":"0x55a000002c70","size":22,"seq_id":0,"site":"safe_strdup_buggy:157","bugs":0,"bug":"OVERFLOW","detail":"strcpy writes 23 bytes into 22-byte alloc; null terminator overflows canary","live_bytes":196,"live_count":14},{"type":"FREE","seq":44,"ts":1008480,"addr":"0x55a000002940","size":10,"seq_id":0,"site":"free@simulate_off_by_one_overflow:165","bugs":0,"stack":[],"live_bytes":186,"live_count":13},{"type":"FREE","seq":45,"ts":1008560,"addr":"0x55a000002a50","size":35,"seq_id":0,"site":"free@simulate_off_by_one_overflow:165","bugs":0,"stack":[],"live_bytes":151,"live_count":12},{"type":"FREE","seq":46,"ts":1008640,"addr":"0x55a000002b60","size":14,"seq_id":0,"site":"free@simulate_off_by_one_overflow:165","bugs":0,"stack":[],"live_bytes":137,"live_count":11},{"type":"FREE","seq":47,"ts":1008720,"addr":"0x55a000002c70","size":22,"seq_id":0,"site":"free@simulate_off_by_one_overflow:165","bugs":0,"stack":[],"live_bytes":115,"live_count":10},{"type":"ALLOC","seq":48,"ts":1009320,"addr":"0x55a000002d80","size":24,"seq_id":21,"site":"malloc@config_parse:180","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":139,"live_count":11},{"type":"ALLOC","seq":49,"ts":1009420,"addr":"0x55a000002e90","size":80,"seq_id":22,"site":"malloc@config_parse:182","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":219,"live_count":12},{"type":"FREE","seq":50,"ts":1009540,"addr":"0x55a000002e90","size":80,"seq_id":0,"site":"free@config_free:196","bugs":0,"stack":[],"live_bytes":139,"live_count":11},{"type":"FREE","seq":51,"ts":1009620,"addr":"0x55a000002d80","size":24,"seq_id":0,"site":"free@config_free:197","bugs":0,"stack":[],"live_bytes":115,"live_count":10},{"type":"ALLOC","seq":52,"ts":1009820,"addr":"0x55a000002fa0","size":24,"seq_id":23,"site":"malloc@config_parse:180","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":139,"live_count":11},{"type":"ALLOC","seq":53,"ts":1009920,"addr":"0x55a0000030b0","size":76,"seq_id":24,"site":"malloc@config_parse:182","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":215,"live_count":12},{"type":"FREE","seq":54,"ts":1010060,"addr":"0x55a000002fa0","size":24,"seq_id":0,"site":"free@config_parse:188","bugs":0,"stack":[],"live_bytes":191,"live_count":11},{"type":"BUG","seq":55,"ts":1010160,"addr":"0x55a0000030b0","size":76,"seq_id":0,"site":"config_parse:188","bugs":0,"bug":"LEAK","detail":"early return frees cfg struct but leaks cfg->buf (76B); input='port=8080!invalid'","live_bytes":191,"live_count":11},{"type":"ALLOC","seq":56,"ts":1010360,"addr":"0x55a0000031c0","size":24,"seq_id":25,"site":"malloc@config_parse:180","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":215,"live_count":12},{"type":"ALLOC","seq":57,"ts":1010460,"addr":"0x55a0000032d0","size":72,"seq_id":26,"site":"malloc@config_parse:182","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":287,"live_count":13},{"type":"FREE","seq":58,"ts":1010600,"addr":"0x55a0000031c0","size":24,"seq_id":0,"site":"free@config_parse:188","bugs":0,"stack":[],"live_bytes":263,"live_count":12},{"type":"BUG","seq":59,"ts":1010700,"addr":"0x55a0000032d0","size":72,"seq_id":0,"site":"config_parse:188","bugs":0,"bug":"LEAK","detail":"early return frees cfg struct but leaks cfg->buf (72B); input='timeout=30!'","live_bytes":263,"live_count":12},{"type":"ALLOC","seq":60,"ts":1010900,"addr":"0x55a0000033e0","size":24,"seq_id":27,"site":"malloc@config_parse:180","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":287,"live_count":13},{"type":"ALLOC","seq":61,"ts":1011000,"addr":"0x55a0000034f0","size":74,"seq_id":28,"site":"malloc@config_parse:182","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":361,"live_count":14},{"type":"FREE","seq":62,"ts":1011120,"addr":"0x55a0000034f0","size":74,"seq_id":0,"site":"free@config_free:196","bugs":0,"stack":[],"live_bytes":287,"live_count":13},{"type":"FREE","seq":63,"ts":1011200,"addr":"0x55a0000033e0","size":24,"seq_id":0,"site":"free@config_free:197","bugs":0,"stack":[],"live_bytes":263,"live_count":12},{"type":"ALLOC","seq":64,"ts":1011600,"addr":"0x55a000003600","size":96,"seq_id":29,"site":"malloc@simulate_interior_pointer_free:213","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":359,"live_count":13},{"type":"ALLOC","seq":65,"ts":1011700,"addr":"0x55a000003710","size":128,"seq_id":30,"site":"malloc@simulate_interior_pointer_free:216","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":487,"live_count":14},{"type":"FREE","seq":66,"ts":1011800,"addr":"0x55a000003710","size":128,"seq_id":0,"site":"result_cleanup:207","bugs":0,"stack":[],"live_bytes":359,"live_count":13},{"type":"BUG","seq":67,"ts":1011900,"addr":"0x55a000003604","size":0,"seq_id":0,"site":"result_cleanup:207","bugs":0,"bug":"INVALID_FREE","detail":"free() called on &result.msg — interior pointer of Result struct (offset +4); not a heap base","live_bytes":359,"live_count":13},{"type":"FREE","seq":68,"ts":1012000,"addr":"0x55a000003600","size":96,"seq_id":0,"site":"free@simulate_interior_pointer_free:225","bugs":0,"stack":[],"live_bytes":263,"live_count":12},{"type":"ALLOC","seq":69,"ts":1012500,"addr":"0x55a000003820","size":24,"seq_id":31,"site":"malloc@pool_create:232","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":287,"live_count":13},{"type":"ALLOC","seq":70,"ts":1012600,"addr":"0x55a000003930","size":72,"seq_id":32,"site":"malloc@pool_alloc:243","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":359,"live_count":14},{"type":"BUG","seq":71,"ts":1012760,"addr":"0x55a000003930","size":72,"seq_id":0,"site":"target_app.c:278","bugs":0,"bug":"USE_AFTER_FREE","detail":"ABA: object recycled to pool then re-issued; stale holder 'a' aliases live holder 'b'; *a=0xDEAD corrupts *b","live_bytes":359,"live_count":14},{"type":"FREE","seq":72,"ts":1012860,"addr":"0x55a000003930","size":72,"seq_id":0,"site":"pool_destroy:260","bugs":0,"stack":[],"live_bytes":287,"live_count":13},{"type":"FREE","seq":73,"ts":1012940,"addr":"0x55a000003820","size":24,"seq_id":0,"site":"pool_destroy:261","bugs":0,"stack":[],"live_bytes":263,"live_count":12},{"type":"ALLOC","seq":74,"ts":1013240,"addr":"0x55a000003a40","size":23,"seq_id":33,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":286,"live_count":13},{"type":"BUG","seq":75,"ts":1013330,"addr":"0x55a000003a40","size":23,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","detail":"strdup() return value discarded; 23B leaked per log call","live_bytes":286,"live_count":13},{"type":"ALLOC","seq":76,"ts":1013420,"addr":"0x55a000003b50","size":19,"seq_id":34,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":305,"live_count":14},{"type":"BUG","seq":77,"ts":1013510,"addr":"0x55a000003b50","size":19,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","detail":"strdup() return value discarded; 19B leaked per log call","live_bytes":305,"live_count":14},{"type":"ALLOC","seq":78,"ts":1013600,"addr":"0x55a000003c60","size":24,"seq_id":35,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":329,"live_count":15},{"type":"ALLOC","seq":79,"ts":1013690,"addr":"0x55a000003d70","size":21,"seq_id":36,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":350,"live_count":16},{"type":"ALLOC","seq":80,"ts":1013780,"addr":"0x55a000003e80","size":22,"seq_id":37,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":372,"live_count":17},{"type":"ALLOC","seq":81,"ts":1013870,"addr":"0x55a000003f90","size":17,"seq_id":38,"site":"strdup@log_event_buggy:293","bugs":0,"stack":["0x5befd7","0x4e5c23","0x610af1"],"live_bytes":389,"live_count":18},{"type":"BUG","seq":82,"ts":1013960,"addr":"0x55a000003c60","size":24,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","detail":"strdup() return value discarded; 24B × 4 remaining calls also leak","live_bytes":389,"live_count":18},{"type":"BUG","seq":83,"ts":1014050,"addr":"0x55a000003d70","size":21,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","live_bytes":389,"live_count":18},{"type":"BUG","seq":84,"ts":1014140,"addr":"0x55a000003e80","size":22,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","live_bytes":389,"live_count":18},{"type":"BUG","seq":85,"ts":1014230,"addr":"0x55a000003f90","size":17,"seq_id":0,"site":"log_event_buggy:293","bugs":0,"bug":"LEAK","live_bytes":389,"live_count":18}],"stats":{"total_allocs":38,"total_frees":22,"total_reallocs":1,"total_bytes_allocated":1457,"total_bytes_freed":962,"peak_live_bytes":495,"current_live_bytes":389,"current_live_count":18,"bugs_detected":26,"canary_violations":5,"double_frees":0,"use_after_frees":2}};
+
+// ════════════════════════════════════════════════════════════
+// TOOLTIP
+// ════════════════════════════════════════════════════════════
+const tipEl = document.getElementById('tip');
+let tipVisible = false;
+function tip(e, html){ tipEl.innerHTML=html; tipEl.classList.add('on'); poseTip(e); }
+function poseTip(e){
+  let x=e.clientX+14, y=e.clientY-10;
+  if(x+310>innerWidth) x=e.clientX-314;
+  tipEl.style.cssText=`left:${x}px;top:${y}px`;
+}
+function hideTip(){ tipEl.classList.remove('on'); }
+document.addEventListener('mousemove', e=>{ if(tipEl.classList.contains('on')) poseTip(e); });
+
+// ════════════════════════════════════════════════════════════
+// NUMBER FORMAT
+// ════════════════════════════════════════════════════════════
+function fmtBytes(n){
+  if(n>=1048576) return (n/1048576).toFixed(2)+'MB';
+  if(n>=1024)    return (n/1024).toFixed(1)+'KB';
+  return n+'B';
+}
+function fmtNum(n){ return n>=1000 ? (n/1000).toFixed(1)+'k' : String(n); }
+function animN(id, target, color){
+  const el=document.getElementById(id);
+  el.className='ts-val '+(color||'amber');
+  let t0=null;
+  function step(t){
+    if(!t0)t0=t;
+    const p=Math.min((t-t0)/700,1);
+    el.textContent=Math.round(p*target);
+    if(p<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+// ════════════════════════════════════════════════════════════
+// MAIN RENDER
+// ════════════════════════════════════════════════════════════
+function render(data){
+  const evts  = data.events;
+  const stats = data.stats;
+  const allocs   = evts.filter(e=>e.type==='ALLOC');
+  const frees    = evts.filter(e=>e.type==='FREE');
+  const reallocs = evts.filter(e=>e.type==='REALLOC');
+  const bugs     = evts.filter(e=>e.type==='BUG');
+
+  // ── Stats header ──
+  animN('sv-allocs', stats.total_allocs, 'amber');
+  document.getElementById('sv-alloc-b').textContent = fmtBytes(stats.total_bytes_allocated);
+  animN('sv-frees', stats.total_frees, 'green');
+  const fp = stats.total_allocs ? Math.round(stats.total_frees/stats.total_allocs*100) : 0;
+  document.getElementById('sv-free-pct').textContent = fp+'% freed';
+  animN('sv-leaks', bugs.filter(b=>b.bug==='LEAK').length, 'red');
+  document.getElementById('sv-leak-b').textContent = fmtBytes(stats.current_live_bytes)+' live at exit';
+  animN('sv-bugs', stats.bugs_detected, 'red');
+  const btypes = [...new Set(bugs.map(b=>b.bug))];
+  document.getElementById('sv-bug-types').textContent = btypes.join(' · ') || '—';
+  document.getElementById('sv-peak').textContent = fmtBytes(stats.peak_live_bytes);
+  document.getElementById('sv-peak').className='ts-val blue';
+  document.getElementById('sv-reallocs').textContent = stats.total_reallocs+' reallocs';
+  animN('sv-canary', stats.canary_violations, 'purple');
+
+  // Status bar
+  const ts0=Math.min(...evts.map(e=>e.ts)), ts1=Math.max(...evts.map(e=>e.ts));
+  document.getElementById('sb-status').textContent =
+    `${evts.length} events · ${stats.bugs_detected} bugs · trace loaded`;
+  document.getElementById('sb-ts').innerHTML =
+    `Trace span: <span>${((ts1-ts0)/1000).toFixed(2)} ms</span>`;
+  document.getElementById('bug-badge').textContent = bugs.length+' issues';
+  document.getElementById('log-badge').textContent = evts.length+' events';
+
+  renderTimeline(evts, bugs, stats);
+  renderBugs(bugs);
+  renderHotspots(allocs);
+  renderSizeDist(allocs);
+  renderFragMap(allocs, frees);
+  renderReallocChain(reallocs, evts);
+  renderLog(evts);
+}
+
+// ════════════════════════════════════════════════════════════
+// 1. TIMELINE
+// ════════════════════════════════════════════════════════════
+function renderTimeline(evts, bugs, stats){
+  const host=document.getElementById('timeline-host');
+  host.innerHTML='';
+  const W=host.parentElement.clientWidth-40;
+  const H=200, ml=58, mr=16, mt=10, mb=36;
+  const iw=W-ml-mr, ih=H-mt-mb;
+
+  // Build timeline of live_bytes
+  const sorted=[...evts].filter(e=>e.ts).sort((a,b)=>a.ts-b.ts);
+  if(!sorted.length) return;
+
+  const svg=d3.select(host).append('svg').attr('width',W).attr('height',H);
+  const g=svg.append('g').attr('transform',`translate(${ml},${mt})`);
+
+  const xSc=d3.scaleLinear().domain(d3.extent(sorted,d=>d.ts)).range([0,iw]);
+  const ySc=d3.scaleLinear().domain([0,(stats.peak_live_bytes||1)*1.12]).range([ih,0]);
+
+  // Amber area gradient
+  const defs=svg.append('defs');
+  const ag=defs.append('linearGradient').attr('id','ag').attr('x1',0).attr('y1',0).attr('x2',0).attr('y2',1);
+  ag.append('stop').attr('offset','0%').attr('stop-color','#ffb300').attr('stop-opacity',0.25);
+  ag.append('stop').attr('offset','100%').attr('stop-color','#ffb300').attr('stop-opacity',0.01);
+
+  const area=d3.area().x(d=>xSc(d.ts)).y0(ih).y1(d=>ySc(d.live_bytes)).curve(d3.curveStepAfter);
+  const line=d3.line().x(d=>xSc(d.ts)).y(d=>ySc(d.live_bytes)).curve(d3.curveStepAfter);
+
+  g.append('path').datum(sorted).attr('d',area).attr('fill','url(#ag)');
+  g.append('path').datum(sorted).attr('d',line).attr('fill','none').attr('stroke','var(--amber)').attr('stroke-width',1.5);
+
+  // Peak annotation
+  g.append('line')
+    .attr('x1',0).attr('x2',iw)
+    .attr('y1',ySc(stats.peak_live_bytes)).attr('y2',ySc(stats.peak_live_bytes))
+    .attr('stroke','var(--amber-dim)').attr('stroke-width',0.5).attr('stroke-dasharray','3,5');
+  g.append('text')
+    .attr('x',iw-4).attr('y',ySc(stats.peak_live_bytes)-4)
+    .attr('text-anchor','end').attr('fill','var(--amber-dim)').attr('font-size','9px')
+    .attr('font-family','IBM Plex Mono,monospace')
+    .text('peak: '+fmtBytes(stats.peak_live_bytes));
+
+  // Bug vertical lines
+  bugs.forEach(b=>{
+    if(!b.ts) return;
+    const col = b.bug==='LEAK'?'var(--amber)' : b.bug.includes('FREE')?'var(--red)' : 'var(--red)';
+    g.append('line')
+      .attr('x1',xSc(b.ts)).attr('x2',xSc(b.ts))
+      .attr('y1',0).attr('y2',ih)
+      .attr('stroke',col).attr('stroke-width',0.75)
+      .attr('stroke-dasharray','2,6').attr('opacity',0.5);
+  });
+
+  // Event dots
+  const dotData=sorted.filter((_,i)=>i%2===0);
+  g.selectAll('.dot').data(dotData).join('circle')
+    .attr('cx',d=>xSc(d.ts)).attr('cy',d=>ySc(d.live_bytes))
+    .attr('r',2.5)
+    .attr('fill',d=>d.type==='FREE'?'var(--blue)':d.type==='REALLOC'?'var(--purple)':'var(--amber)')
+    .attr('stroke','var(--bg)').attr('stroke-width',1)
+    .style('cursor','pointer')
+    .on('mouseover',(e,d)=>{
+      tip(e,`<div class="tip-h">${d.type}</div>
+        <div class="tip-r"><span>Addr</span><span>${d.addr||'—'}</span></div>
+        <div class="tip-r"><span>Size</span><span>${d.size?fmtBytes(d.size):'—'}</span></div>
+        <div class="tip-r"><span>Live heap</span><span>${fmtBytes(d.live_bytes)}</span></div>
+        <div class="tip-r"><span>Site</span><span>${d.site||'—'}</span></div>`);
+    })
+    .on('mouseout',hideTip);
+
+  // Axes
+  g.append('g').attr('transform',`translate(0,${ih})`)
+    .call(d3.axisBottom(xSc).ticks(7).tickFormat(d=>`${((d-sorted[0].ts)/1000).toFixed(1)}ms`))
+    .attr('class','axis');
+  g.append('g').call(d3.axisLeft(ySc).ticks(4).tickFormat(fmtBytes)).attr('class','axis');
+
+  // Grid
+  g.append('g').attr('class','grid')
+    .call(d3.axisLeft(ySc).ticks(4).tickSize(-iw).tickFormat(''))
+    .selectAll('line').attr('class','grid-line');
+  g.selectAll('.grid .domain').remove();
+
+  document.getElementById('tl-badge').textContent =
+    `${sorted.length} events · ${((Math.max(...sorted.map(e=>e.ts))-sorted[0].ts)/1000).toFixed(2)}ms`;
+}
+
+// ════════════════════════════════════════════════════════════
+// 2. BUG REPORT TABLE
+// ════════════════════════════════════════════════════════════
+const BUG_META = {
+  LEAK:          { cls:'leak',     label:'Leak',         why:'Memory allocated but never freed. Often caused by missing free() in error paths or incorrect reference counting logic.' },
+  OVERFLOW:      { cls:'overflow', label:'Heap Overflow', why:'Write past end of allocation. Canary byte 0xDEADBEEFCAFEBABE corrupted. Common cause: missing +1 for null terminator, wrong sizeof in calloc.' },
+  UNDERFLOW:     { cls:'overflow', label:'Heap Underflow',why:'Write before start of allocation. Head canary corrupted. Often an off-by-one with a negative index or pointer arithmetic error.' },
+  USE_AFTER_FREE:{ cls:'uaf',      label:'Use-After-Free',why:'Pointer accessed after its block was freed or reallocated. Extremely dangerous — enables arbitrary code execution if exploitable.' },
+  DOUBLE_FREE:   { cls:'dbl',      label:'Double Free',  why:'free() called twice on same pointer. Corrupts malloc metadata; can be exploited for heap grooming attacks.' },
+  INVALID_FREE:  { cls:'inv',      label:'Invalid Free', why:'free() called on a pointer not returned by malloc — possibly an interior pointer, stack address, or already-freed block.' },
+  STALE_REALLOC: { cls:'stale',    label:'Stale Realloc',why:'Pointer into a buffer used after realloc() may have moved the block. The old pointer is now dangling. Non-deterministic: only triggers if realloc moves the allocation.' },
+};
+
+function renderBugs(bugs){
+  const host=document.getElementById('bug-host');
+  if(!bugs.length){ host.innerHTML='<div class="empty-msg">No bugs detected.</div>'; return; }
+  let html='<table class="bug-table"><thead><tr><th>Type</th><th>Address</th><th>Size</th><th>Site</th><th>Detail</th></tr></thead><tbody>';
+  const shown=[];
+  // Show critical bugs first, then leaks (deduplicated by bug type group)
+  const crits=bugs.filter(b=>b.bug!=='LEAK');
+  const leaks=bugs.filter(b=>b.bug==='LEAK');
+  for(const b of [...crits, ...leaks.slice(0,14)]){
+    const m=BUG_META[b.bug]||{cls:'inv',label:b.bug,why:''};
+    html+=`<tr>
+      <td><span class="bt ${m.cls}">${m.label}</span></td>
+      <td><span class="addr-mono">${b.addr}</span></td>
+      <td style="color:var(--muted);font-size:10px">${b.size?fmtBytes(b.size):'—'}</td>
+      <td style="color:var(--muted);font-size:9px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${b.site||''}">${b.site||'—'}</td>
+      <td><div class="detail-txt" title="${(b.detail||m.why).replace(/"/g,"'")}">${(b.detail||m.why).slice(0,90)}${(b.detail||'').length>90?'…':''}</div></td>
+    </tr>`;
+  }
+  if(leaks.length>14) html+=`<tr><td colspan="5" style="text-align:center;padding:10px;color:var(--muted);font-size:9px">… and ${leaks.length-14} more leak events</td></tr>`;
+  html+='</tbody></table>';
+  host.innerHTML=html;
+}
+
+// ════════════════════════════════════════════════════════════
+// 3. HOTSPOT BAR CHART (call sites)
+// ════════════════════════════════════════════════════════════
+function renderHotspots(allocs){
+  const host=document.getElementById('hotspot-host');
+  if(!allocs.length){ host.innerHTML='<div class="empty-msg">—</div>'; return; }
+  const counts={};
+  allocs.forEach(a=>{ const s=a.site||'unknown'; counts[s]=(counts[s]||0)+1; });
+  const sorted=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const max=sorted[0][1];
+  host.innerHTML=sorted.map(([site,cnt])=>{
+    const pct=Math.round(cnt/max*100);
+    const short=site.length>36?'…'+site.slice(-34):site;
+    return `<div class="site-bar">
+      <div class="site-name" title="${site}">${short}</div>
+      <div class="site-track"><div class="site-fill" style="width:${pct}%"></div></div>
+      <div class="site-count">${cnt}</div>
+    </div>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════════
+// 4. SIZE DISTRIBUTION
+// ════════════════════════════════════════════════════════════
+function renderSizeDist(allocs){
+  const host=document.getElementById('size-host');
+  host.innerHTML='';
+  if(!allocs.length) return;
+  const W=host.parentElement.clientWidth-40;
+  const H=180, ml=40, mr=8, mt=8, mb=32;
+  const iw=W-ml-mr, ih=H-mt-mb;
+
+  const buckets=[
+    {l:'≤8',  mn:0,   mx:8},
+    {l:'9-16',mn:9,   mx:16},
+    {l:'17-32',mn:17, mx:32},
+    {l:'33-64',mn:33, mx:64},
+    {l:'65-128',mn:65,mx:128},
+    {l:'129-256',mn:129,mx:256},
+    {l:'>256',mn:257, mx:Infinity},
+  ];
+  buckets.forEach(b=>{
+    b.count=allocs.filter(a=>a.size>=b.mn&&a.size<=b.mx).length;
+    b.bytes=allocs.filter(a=>a.size>=b.mn&&a.size<=b.mx).reduce((s,a)=>s+a.size,0);
+  });
+
+  const svg=d3.select(host).append('svg').attr('width',W).attr('height',H);
+  const g=svg.append('g').attr('transform',`translate(${ml},${mt})`);
+  const x=d3.scaleBand().domain(buckets.map(b=>b.l)).range([0,iw]).padding(0.3);
+  const y=d3.scaleLinear().domain([0,d3.max(buckets,b=>b.count)||1]).range([ih,0]);
+
+  g.selectAll('rect').data(buckets).join('rect')
+    .attr('x',b=>x(b.l)).attr('y',b=>y(b.count))
+    .attr('width',x.bandwidth()).attr('height',b=>ih-y(b.count))
+    .attr('fill',b=>b.count===d3.max(buckets,bb=>bb.count)?'var(--amber)':'var(--muted2)')
+    .attr('rx',1)
+    .style('cursor','pointer')
+    .on('mouseover',(e,b)=>{
+      tip(e,`<div class="tip-h">${b.l} bytes</div>
+        <div class="tip-r"><span>Count</span><span>${b.count}</span></div>
+        <div class="tip-r"><span>Total bytes</span><span>${fmtBytes(b.bytes)}</span></div>`);
+    }).on('mouseout',hideTip);
+
+  g.selectAll('.vlbl').data(buckets.filter(b=>b.count>0)).join('text')
+    .attr('x',b=>x(b.l)+x.bandwidth()/2).attr('y',b=>y(b.count)-3)
+    .attr('text-anchor','middle').attr('fill','var(--muted)').attr('font-size','9px')
+    .attr('font-family','IBM Plex Mono,monospace').text(b=>b.count);
+
+  g.append('g').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x)).attr('class','axis');
+  g.append('g').call(d3.axisLeft(y).ticks(3)).attr('class','axis');
+  g.selectAll('.domain').attr('stroke','var(--border2)');
+}
+
+// ════════════════════════════════════════════════════════════
+// 5. FRAGMENTATION MAP
+// ════════════════════════════════════════════════════════════
+function renderFragMap(allocs, frees){
+  const host=document.getElementById('frag-outer');
+  host.innerHTML='';
+  if(!allocs.length) return;
+
+  const freedSet=new Set(frees.map(f=>f.addr));
+  const sorted=[...allocs].sort((a,b)=>parseInt(a.addr,16)-parseInt(b.addr,16));
+  const minA=parseInt(sorted[0].addr,16);
+  const maxA=Math.max(...sorted.map(a=>parseInt(a.addr,16)+a.size));
+  const span=maxA-minA||1;
+  const W=host.parentElement.clientWidth-40;
+  const H=120;
+  const LANE=14, LANES=5, GAP=4;
+
+  const svg=d3.select(host).append('svg').attr('width',W).attr('height',H);
+
+  // Background range
+  svg.append('rect').attr('x',0).attr('y',20).attr('width',W).attr('height',LANES*(LANE+GAP))
+    .attr('fill','rgba(255,255,255,0.02)').attr('rx',2);
+
+  sorted.forEach((a,i)=>{
+    const x=((parseInt(a.addr,16)-minA)/span)*(W-4);
+    const w=Math.max(3,(a.size/span)*(W-4));
+    const lane=i%LANES;
+    const y=20+lane*(LANE+GAP);
+    const freed=freedSet.has(a.addr);
+    svg.append('rect')
+      .attr('x',x).attr('y',y).attr('width',w).attr('height',LANE)
+      .attr('fill',freed?'rgba(88,166,255,0.25)':'rgba(255,179,0,0.5)')
+      .attr('stroke',freed?'rgba(88,166,255,0.4)':'rgba(255,179,0,0.3)')
+      .attr('stroke-width',0.5).attr('rx',1)
+      .style('cursor','pointer')
+      .on('mouseover',e=>{
+        tip(e,`<div class="tip-h">${freed?'FREED HOLE':'LIVE BLOCK'}</div>
+          <div class="tip-r"><span>Addr</span><span>${a.addr}</span></div>
+          <div class="tip-r"><span>Size</span><span>${fmtBytes(a.size)}</span></div>
+          <div class="tip-r"><span>Site</span><span>${a.site}</span></div>`);
+      }).on('mouseout',hideTip);
+  });
+
+  const holes=sorted.filter(a=>freedSet.has(a.addr)).length;
+  const fScore=sorted.length?Math.round(holes/sorted.length*100):0;
+  const fc=fScore>50?'var(--red)':fScore>25?'var(--amber)':'var(--green)';
+
+  svg.append('text').attr('x',4).attr('y',H-4)
+    .attr('fill','var(--muted)').attr('font-size','9px').attr('font-family','IBM Plex Mono,monospace')
+    .text(`${sorted[0].addr} … 0x${maxA.toString(16)}`);
+  svg.append('text').attr('x',W/2).attr('y',H-4).attr('text-anchor','middle')
+    .attr('fill',fc).attr('font-size','10px').attr('font-family','Barlow Condensed,sans-serif').attr('font-weight','700')
+    .text(`Frag Score: ${fScore}%  (${holes} holes / ${sorted.length} blocks)`);
+  document.getElementById('frag-badge').textContent = fScore+'% fragmentation';
+}
+
+// ════════════════════════════════════════════════════════════
+// 6. REALLOC CHAIN
+// ════════════════════════════════════════════════════════════
+function renderReallocChain(reallocs, evts){
+  const host=document.getElementById('realloc-host');
+  if(!reallocs.length){ host.innerHTML='<div class="empty-msg">No realloc operations in trace.</div>'; return; }
+  let html='';
+  reallocs.forEach(r=>{
+    const grow=r.new_size>r.old_size;
+    const ratio=r.old_size?((r.new_size/r.old_size)*100).toFixed(0)+'%':'new';
+    const col=grow?'var(--amber)':'var(--blue)';
+    html+=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:10px">
+      <span style="color:var(--muted);width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.old_ptr||'NULL'}">${r.old_ptr||'NULL'}</span>
+      <span style="color:var(--border2)">→</span>
+      <span style="color:var(--amber-dim)">${r.addr}</span>
+      <span style="color:var(--muted)">${fmtBytes(r.old_size||0)}</span>
+      <span style="color:${col}">${grow?'↑':'↓'} ${ratio}</span>
+      <span style="color:var(--muted)">${fmtBytes(r.new_size)}</span>
+      <span style="color:var(--muted);font-size:9px;margin-left:auto">${r.site}</span>
+    </div>`;
+  });
+  host.innerHTML=html;
+}
+
+// ════════════════════════════════════════════════════════════
+// 7. EVENT LOG
+// ════════════════════════════════════════════════════════════
+function renderLog(evts){
+  const el=document.getElementById('evlog');
+  const opCls={ALLOC:'A',FREE:'F',REALLOC:'R',BUG:'B'};
+  const opLabel={ALLOC:'ALLOC',FREE:'FREE ',REALLOC:'RLLOC',BUG:'BUG  '};
+  const minTs=evts.length?evts[0].ts:0;
+  el.innerHTML=evts.map(e=>{
+    const cls=opCls[e.type]||'A';
+    const rel=((e.ts-minTs)/1000).toFixed(2)+'ms';
+    const extra=e.type==='BUG'?(e.bug||''):(e.size?fmtBytes(e.size):'');
+    return `<div class="evlog-line">
+      <span class="el-ts">${rel}</span>
+      <span class="el-op ${cls}">${opLabel[e.type]||e.type}</span>
+      <span class="el-addr">${e.addr||'—'}</span>
+      <span class="el-rest">${extra} ${e.site||''}</span>
+    </div>`;
+  }).join('');
+  el.scrollTop=el.scrollHeight;
+}
+
+// ════════════════════════════════════════════════════════════
+// FILE LOAD + INIT
+// ════════════════════════════════════════════════════════════
+document.getElementById('fi').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=ev=>{ try{ render(JSON.parse(ev.target.result)); }catch(ex){ alert('Invalid JSON: '+ex); } };
+  r.readAsText(f);
+});
+
+function loadDemo(){ render(DEMO_DATA); }
+window.addEventListener('load', ()=>setTimeout(loadDemo, 80));
+
+window.addEventListener('resize', ()=>{
+  const el=document.getElementById('evlog');
+  if(el.children.length) return; // already rendered, skip
+});
+</script>
+</body>
+</html>
