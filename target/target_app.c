@@ -57,14 +57,13 @@ Event* create_event_array(int n) {
  * BUG #2: REFERENCE-COUNTED OBJECT — ASYMMETRIC REF/UNREF
  *
  * A classic real-world pattern: refcounted strings.
- * The bug: `intern_release` decrements but NEVER actually
- * frees when refcount hits 0, because it checks > 0 not == 0.
- * The result: every interned string leaks. The ref_count just
- * decrements past 0 into negative territory — undefined behavior.
+ * The bug: `intern_release` decrements but NEVER frees, because
+ * it tests < 0 instead of <= 0. A balanced set of releases ends
+ * at exactly 0, so every interned string leaks.
  *
  * WHY HARD TO CATCH: Unit tests for ref-counting check that
  * the count changes correctly. They rarely check that free()
- * was ACTUALLY called. The wrong condition (> vs >=) is a
+ * was ACTUALLY called. The wrong condition (< vs <=) is a
  * one-character mistake.
  * ═══════════════════════════════════════════════════════════ */
 typedef struct InternedStr {
@@ -86,8 +85,8 @@ void intern_release(InternedStr* is) {
     if (!is) return;
     is->ref_count--;
     /* BUG: condition should be (is->ref_count <= 0).
-       Using > 0 means we NEVER free. The string leaks. */
-    if (is->ref_count > 0) {
+       Using < 0 means a balanced release never frees. */
+    if (is->ref_count < 0) {
         free(is->data);
         free(is);
     }
@@ -100,8 +99,8 @@ void simulate_string_intern_table(void) {
     for (int i = 0; i < 5; i++) {
         strs[i] = intern_create(words[i]);
         intern_retain(strs[i]);   /* bumps to 2 */
-        intern_release(strs[i]);  /* drops to 1 — condition fails, no free */
-        intern_release(strs[i]);  /* drops to 0 — condition STILL fails!   */
+        intern_release(strs[i]);  /* drops to 1 — still referenced           */
+        intern_release(strs[i]);  /* drops to 0 — should free, but doesn't! */
     }
     /* All 5 InternedStr structs + their data strings leak here */
 }
@@ -116,8 +115,8 @@ void simulate_string_intern_table(void) {
  * The nuance: this only manifests if the heap actually moves
  * the allocation. In many runs under low memory pressure,
  * realloc extends in-place and the bug is INVISIBLE.
- * Our engine detects it by comparing cursor address against
- * the new block range.
+ * Our engine always moves the block and poisons the old one,
+ * so a write through the stale cursor is caught every time.
  *
  * WHY HARD TO CATCH: Passes tests 90% of the time. Only
  * reproducible under memory pressure or ASLR variation.
@@ -158,10 +157,10 @@ void simulate_stale_pointer_after_realloc(void) {
     /* Push more — triggers realloc, may move block */
     for (int i = 4; i < 20; i++) vec_push(v, i * 10);
 
-    /* BUG: cursor may now be dangling if block moved */
-    /* The engine will flag this as USE_AFTER_REALLOC  */
-    printf("[sim] cursor after realloc:  %p -> %d (POTENTIALLY STALE)\n",
-           (void*)cursor, *cursor);
+    /* BUG: cursor is dangling if the block moved. Writing through it
+       is what the engine reports as USE_AFTER_FREE. */
+    *cursor = 99;
+    printf("[sim] wrote through stale cursor %p\n", (void*)cursor);
 
     vec_free(v);
 }
@@ -298,16 +297,15 @@ void simulate_interior_pointer_free(void) {
     /* Correct: free heap_data */
     result_cleanup(&r->heap_data);  /* OK — heap_data IS heap-allocated */
 
-    /* BUG: msg is an inline char[64] inside r — not a separate allocation.
-       Passing &r->msg to result_cleanup passes an INTERIOR POINTER of r.
-       free() on an interior pointer is undefined behavior. */
-    /* result_cleanup((char**)&r->msg); */ /* commented — would crash */
-
-    /* Instead simulate the detection: manually pass the interior ptr addr */
-    char* interior = r->msg;   /* this is &r->msg — inside heap block */
+    /* BUG: msg is an inline char[64] inside r, not a separate allocation,
+       so this frees an INTERIOR POINTER. The engine blocks it; without the
+       engine glibc would abort, so it only runs in instrumented builds. */
+    char* interior = r->msg;
     printf("[sim]   interior ptr: %p, r base: %p (offset %ld)\n",
-           (void*)interior, (void*)r, (char*)interior - (char*)r);
-    /* In real code this free() would be called by the buggy cleanup path */
+           (void*)interior, (void*)r, (long)(interior - (char*)r));
+#ifdef MA_ENGINE
+    result_cleanup(&interior);
+#endif
 
     free(r);
 }
@@ -325,6 +323,7 @@ void simulate_interior_pointer_free(void) {
  * WHY HARD TO CATCH: The address hasn't changed. Memory
  * sanitizers based purely on address tracking won't catch this.
  * It requires generation counting (epoch fences) to detect.
+ * MemAnalyzer does NOT detect it: the pool never calls free().
  * ═══════════════════════════════════════════════════════════ */
 typedef struct PoolNode { struct PoolNode* next; } PoolNode;
 typedef struct {

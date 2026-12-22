@@ -30,14 +30,53 @@ def severity_color(bug):
         return YELLOW
     return CYAN
 
+def load_trace(path):
+    """Parse a trace; rebuild what we can if the program died mid-run."""
+    with open(path) as f:
+        text = f.read()
+    try:
+        return json.loads(text)
+    except ValueError:
+        if not text.startswith('{\n  "events": ['):
+            raise
+
+    events = []
+    for line in text.splitlines():
+        try:
+            events.append(json.loads(line.strip().rstrip(",")))
+        except ValueError:
+            pass                      # header, or a half-written last line
+    events = [e for e in events if isinstance(e, dict) and "type" in e]
+
+    of = lambda kind: [e for e in events if e["type"] == kind]
+    bugs = Counter(e.get("bug") for e in of("BUG"))
+    last = events[-1] if events else {}
+    return {"events": events, "truncated": True, "stats": {
+        "total_allocs": len(of("ALLOC")),
+        "total_frees": len(of("FREE")),
+        "total_reallocs": len(of("REALLOC")),
+        "total_bytes_allocated": sum(e["size"] for e in of("ALLOC"))
+                                 + sum(e["new_size"] for e in of("REALLOC")),
+        "peak_live_bytes": max((e["live_bytes"] for e in events), default=0),
+        "current_live_bytes": last.get("live_bytes", 0),
+        "current_live_count": last.get("live_count", 0),
+        "bugs_detected": sum(bugs.values()),
+        "canary_violations": bugs["OVERFLOW"] + bugs["UNDERFLOW"],
+        "double_frees": bugs["DOUBLE_FREE"],
+        "use_after_frees": bugs["USE_AFTER_FREE"],
+    }}
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "dashboard/memtrace.json"
     if not os.path.exists(path):
         print(f"{RED}Error:{NC} File not found: {path}")
         sys.exit(1)
 
-    with open(path) as f:
-        data = json.load(f)
+    try:
+        data = load_trace(path)
+    except ValueError as err:
+        print(f"{RED}Error:{NC} {path} is not a trace: {err}")
+        sys.exit(2)
 
     events = data.get("events", [])
     stats  = data.get("stats", {})
@@ -50,6 +89,10 @@ def main():
     print(f"{BOLD}{'═'*62}{NC}")
     print(f"  Trace file : {DIM}{path}{NC}")
     print(f"  Events     : {len(events)}")
+    if data.get("truncated"):
+        print(f"  {YELLOW}Trace ended early (crash or kill): no leak report.{NC}")
+    if stats.get("untracked_allocs"):
+        print(f"  {YELLOW}{stats['untracked_allocs']} allocations were not checked.{NC}")
 
     # ── Stats summary ────────────────────────────────────────
     print(f"\n{BOLD}  Runtime Statistics{NC}")
@@ -114,9 +157,7 @@ def main():
     print(f"\n{BOLD}{'═'*62}{NC}\n")
 
     # Exit code: non-zero if critical bugs found
-    sys.exit(1 if (s.get("use_after_frees",0) > 0 or
-                   s.get("canary_violations",0) > 0 or
-                   s.get("double_frees",0) > 0) else 0)
+    sys.exit(1 if critical else 0)
 
 if __name__ == "__main__":
     main()

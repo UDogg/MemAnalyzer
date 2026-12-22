@@ -13,7 +13,7 @@ Target App
     │  malloc(64)
     ▼
 __wrap_malloc()          ← interceptor.c
-    │  __real_malloc(64 + 2×CANARY_SIZE)
+    │  __real_malloc(ENGINE_RAW_SIZE(64))
     │      ▼
     │   glibc malloc
     │      │  raw_ptr
@@ -36,10 +36,15 @@ __wrap_malloc()          ← interceptor.c
 **Mechanism:** GCC's `--wrap` linker flag. Every call to `malloc` in the linked binary is rewritten to `__wrap_malloc` at link time. The real `malloc` is still reachable as `__real_malloc`.
 
 ```
-gcc -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc
+gcc -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,--wrap=strdup,--wrap=strndup,--wrap=reallocarray,
+    --wrap=getline,--wrap=getdelim,--wrap=__getdelim
 ```
 
-**Re-entrancy guard:** A thread-local `_intercept_active` flag prevents infinite recursion. When the engine itself calls `fprintf` or `fopen`, glibc's internal allocator may call `malloc` — this flag ensures those calls bypass the interceptor.
+**Re-entrancy guard:** A thread-local `_intercept_active` flag makes allocations from inside the engine bypass the interceptor.
+
+**Call sites:** `dladdr` turns the caller's return address into `op@function+offset`. This needs `-rdynamic`; `static` functions appear as raw addresses.
+
+**libc functions that reallocate:** `getline`, `getdelim` and `reallocarray` call `realloc` inside libc, out of reach of `--wrap`. Given an offset pointer glibc would abort, so the interceptor reimplements them. Any other library code that reallocates or frees a tracked pointer itself has the same problem.
 
 **Pointer offset:** The user pointer returned is `raw_ptr + ENGINE_CANARY_SIZE`. This is the critical invariant: `__wrap_free` must recover `raw_ptr` from the shadow heap before calling `__real_free`.
 
@@ -52,11 +57,11 @@ gcc -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc
 The engine never calls `malloc` for its own bookkeeping. It uses a statically-allocated pool of `AllocRecord` structs:
 
 ```c
-static AllocRecord _pool[ENGINE_MAX_ALLOCS];  // 8192 slots
+static AllocRecord _pool[ENGINE_MAX_ALLOCS];  // 131072 slots
 static int         _pool_used = 0;
 ```
 
-This avoids recursion and keeps the engine's memory footprint entirely out of the target's address space.
+This avoids recursion. Records are recycled when their block leaves the quarantine. If the pool runs out, further blocks are returned untracked.
 
 ### Hash Table
 
@@ -76,13 +81,18 @@ v ^= (v >> 16); v *= 0x45d9f3b; v ^= (v >> 16);
 Every allocation is padded:
 
 ```
-[ 8-byte head canary ][ user data (N bytes) ][ 8-byte tail canary ]
-  0xDEADBEEFCAFEBABE                           0xDEADBEEFCAFEBABE
+[ 16-byte head canary ][ user data (N bytes) ][ 16-byte tail canary ][ 128-byte red zone ]
 ```
 
-Canaries are checked:
-1. At every `free()` call — detects write-after-free and off-by-one overflows.
-2. At program exit via `__attribute__((destructor))` — catches overflows that occurred on blocks still live at shutdown.
+Canaries are checked at `free()`, `realloc()` and program exit. The red zone keeps a modest overrun from corrupting glibc's metadata before it can be reported.
+
+### Quarantine
+
+A freed block is filled with `0xDE` and placed in a FIFO of 256 blocks. It is verified when it is evicted, or at exit; a changed byte is a use-after-free write. `realloc` always allocates a new block and quarantines the old one, so writes through stale pointers are caught the same way. Reads are not detected.
+
+### Untracked and invalid pointers
+
+A pointer inside a tracked block that is not its start is an invalid free. Otherwise `/proc/self/maps` decides: heap or anonymous memory is passed to `free()` (it may come from `getline` or similar); anything else is an invalid free.
 
 ---
 
@@ -92,22 +102,28 @@ Events are streamed to `memtrace.json` as a JSON array. Each event object includ
 
 | Field | Description |
 |---|---|
-| `type` | `ALLOC`, `FREE`, `REALLOC`, `BUG` |
+| `type` | `ALLOC`, `FREE`, `REALLOC`, `BUG` (with `bug` and `detail`) |
 | `seq` | Monotonic event counter |
 | `ts` | Timestamp in µs (CLOCK_MONOTONIC) |
 | `addr` | User-visible pointer address |
 | `size` | User-requested size |
-| `site` | Call site tag (`"malloc"`, `"calloc"`, etc.) |
+| `site` | Call site, e.g. `"malloc@vec_new+0x24"` |
 | `bugs` | `BugType` bitmask |
 | `stack` | Up to 4 raw return addresses from `backtrace()` |
 | `live_bytes` | Snapshot of total live bytes at event time |
 | `live_count` | Snapshot of live block count at event time |
 
-Flushing happens every `ENGINE_FLUSH_INTERVAL` (50) events to amortise `fwrite` overhead.
+The `stats` block also carries `block_overhead`, the guard bytes around each block, which the dashboard subtracts when measuring holes.
+
+Each event is flushed as it is written (`ENGINE_FLUSH_INTERVAL` 1), so a crash leaves a truncated but recoverable file: `analyze.py` and the dashboard rebuild the statistics from the events.
+
+In a forked child the engine stops writing, so only the parent is traced.
 
 ---
 
 ## Sub-System 4: GDB Integration (`gdb_integration.c`)
+
+> The source file is not currently in this repository.
 
 Approximately 20% of `gdb_integration.c` is derived from GDB's internals, cited inline. The four GDB-borrowed sub-systems are:
 
@@ -126,17 +142,17 @@ The `BugType` enum is a bitmask — a single block can have multiple flags set:
 
 | Flag | Value | Detected By |
 |---|---|---|
-| `BUG_LEAK` | `0x01` | Shutdown scan: any `!freed` record |
-| `BUG_USE_AFTER_FREE` | `0x02` | `free()` of already-freed pointer |
-| `BUG_DOUBLE_FREE` | `0x04` | `rec->freed == 1` on second free |
-| `BUG_INVALID_FREE` | `0x08` | Pointer not found in shadow heap |
+| `BUG_LEAK` | `0x01` | Shutdown scan: any live record |
+| `BUG_USE_AFTER_FREE` | `0x02` | Poison byte changed in a quarantined block |
+| `BUG_DOUBLE_FREE` | `0x04` | `free()` of a quarantined block |
+| `BUG_INVALID_FREE` | `0x08` | Interior or non-heap pointer |
 | `BUG_OVERFLOW` | `0x10` | Tail canary corrupted |
 | `BUG_UNDERFLOW` | `0x20` | Head canary corrupted |
-| `BUG_REALLOC_LEAK` | `0x40` | `realloc(ptr, 0)` used as free |
-| `BUG_STALE_REALLOC` | `0x80` | Old ptr used after realloc moved block |
+| `BUG_REALLOC_LEAK` | `0x40` | Reserved, not reported |
+| `BUG_STALE_REALLOC` | `0x80` | Marks blocks moved by `realloc` |
 
 ---
 
 ## Thread Safety
 
-The engine uses a single `pthread_mutex_t _lock` guarding all shadow heap operations. The re-entrancy flag `_in_engine` is a plain `int` (not mutex-protected) — it only prevents recursive entry from the same thread via stdio internals, not cross-thread reentrancy, which is handled by the mutex.
+A single mutex, `_engine_lock`, guards the shadow heap. The interceptor's re-entrancy flag is thread-local.

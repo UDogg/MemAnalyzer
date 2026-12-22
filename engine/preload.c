@@ -21,7 +21,7 @@
  *
  * Trade-offs vs --wrap:
  *   LD_PRELOAD  — zero recompilation; works on pre-built binaries;
- *                 no canary guards (no raw ptr offset trick);
+ *                 no canary guards, only 128 bytes of slack;
  *                 lighter weight, just _stats + size table.
  *   --wrap      — requires recompilation; full canary detection;
  *                 JSON event stream; shadow heap.
@@ -56,6 +56,11 @@ static __thread int _in_init = 0;
 static char   _bootstrap_buf[BOOTSTRAP_BUF_SIZE];
 static size_t _bootstrap_used = 0;
 
+/* Slack added to each block so a modest overrun doesn't corrupt
+ * glibc's metadata and kill the program before the summary. */
+#define SLACK 128
+static size_t _pad(size_t n) { return n <= SIZE_MAX - SLACK ? n + SLACK : n; }
+
 static void* _bootstrap_malloc(size_t size) {
     /* Align to 16 bytes */
     size = (size + 15) & ~(size_t)15;
@@ -73,6 +78,7 @@ static int _in_bootstrap(void* ptr) {
 /* ── Constructor: resolve real symbols ─────────────────────── */
 __attribute__((constructor))
 static void _init(void) {
+    if (real_malloc || _in_init) return;   /* also called lazily */
     _in_init = 1;
 
     /* dlsym itself may call malloc — those calls will hit our
@@ -88,11 +94,13 @@ static void _init(void) {
 
 /* ── malloc ─────────────────────────────────────────────────── */
 void* malloc(size_t size) {
-    /* During init or if real_malloc not yet resolved: bootstrap */
+    /* Other constructors may allocate before ours has run. */
+    if (!real_malloc && !_in_init) _init();
+    /* During init: bootstrap */
     if (_in_init || !real_malloc)
         return _bootstrap_malloc(size);
 
-    void* p = real_malloc(size);
+    void* p = real_malloc(_pad(size));
     return track_alloc(p, size);
 }
 
@@ -112,6 +120,7 @@ void free(void* ptr) {
 
 /* ── calloc ─────────────────────────────────────────────────── */
 void* calloc(size_t nmemb, size_t size) {
+    if (!real_calloc && !_in_init) _init();
     /* calloc is tricky: dlsym("calloc") itself may call calloc,
      * causing infinite recursion. Use bootstrap during init. */
     if (_in_init || !real_calloc) {
@@ -121,7 +130,8 @@ void* calloc(size_t nmemb, size_t size) {
         return p;
     }
 
-    void* p = real_calloc(nmemb, size);
+    if (size && nmemb > SIZE_MAX / size) return NULL;
+    void* p = real_calloc(1, _pad(nmemb * size));
     return track_alloc(p, nmemb * size);
 }
 
@@ -142,23 +152,16 @@ void* realloc(void* ptr, size_t size) {
      * allocate fresh and copy. */
     if (_in_bootstrap(ptr)) {
         void* np = malloc(size);
-        if (np) memcpy(np, ptr, size);  /* may copy too little, but safe */
+        if (np) {   /* don't read past the end of the bootstrap buffer */
+            size_t avail = (size_t)(_bootstrap_buf + BOOTSTRAP_BUF_SIZE - (char*)ptr);
+            memcpy(np, ptr, size < avail ? size : avail);
+        }
         return np;
     }
 
-    void* p = real_realloc(ptr, size);
+    void* p = real_realloc(ptr, _pad(size));
+    if (!p) return NULL;    /* old block is still live */
 
-    /* If realloc moved the block, the old tracking entry for ptr
-     * is stale. track_free() invalidates it; track_alloc() records
-     * the new address. If the block stayed in place (p == ptr),
-     * we still update the size in the table. */
-    if (p != ptr) {
-        track_free(ptr);    /* remove old ptr from size table */
-    } else {
-        /* Same address but potentially different size — invalidate
-         * the old entry so track_alloc can re-insert with new size. */
-        track_free(ptr);
-    }
-
+    track_free(ptr);
     return track_alloc(p, size);
 }

@@ -4,8 +4,10 @@
  * Compile:
  *   gcc -g -o build/test_canary tests/test_canary.c \
  *       engine/mem_engine.c engine/interceptor.c \
- *       -Iengine -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc \
- *       -lpthread -rdynamic
+ *       -Iengine -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,--wrap=strdup,--wrap=strndup \
+ *       -lpthread -ldl -rdynamic
+ *
+ * Or just: make test
  * ============================================================ */
 
 #include <stdio.h>
@@ -38,10 +40,10 @@ static void test_overflow_detected(void) {
     char* buf = (char*)malloc(8);
     TEST("alloc ok", buf != NULL);
     /* Write one byte past the allocation — hits the canary */
-    buf[8] = 0xFF;  /* overflow by 1 byte — engine detects at free() */
-    /* The engine will log a BUG:OVERFLOW when free() scans canaries */
+    buf[8] = 0x41;  /* overflow by 1 byte — engine detects at free() */
+    uint64_t before = engine_get_stats()->canary_violations;
     free(buf);
-    TEST("free with overflow logged (check memtrace.json for OVERFLOW bug)", 1);
+    TEST("overflow counted", engine_get_stats()->canary_violations == before + 1);
 }
 
 /* ── Test 3: calloc zero-initialisation ────────────────────── */
@@ -98,6 +100,68 @@ static void test_large_alloc(void) {
     }
 }
 
+/* ── Test 8: write after free, via realloc's old pointer ───── */
+static void test_late_write_detected(void) {
+    printf("\n[8] Write through a stale pointer\n");
+    char* old = malloc(16);
+    char* volatile stale = old;
+    char* grown = realloc(old, 64);
+    TEST("realloc moved the block", grown != stale);
+    stale[3] = 'x';
+
+    /* Push the block out of quarantine so it gets verified. */
+    uint64_t before = engine_get_stats()->use_after_frees;
+    for (int i = 0; i <= ENGINE_QUARANTINE_BLOCKS; i++) free(malloc(8));
+    TEST("use-after-free counted",
+         engine_get_stats()->use_after_frees == before + 1);
+    free(grown);
+}
+
+static void test_double_free_detected(void) {
+    printf("\n[9] Double free\n");
+    void* volatile p = malloc(24);
+    uint64_t before = engine_get_stats()->double_frees;
+    free(p);
+    free(p);
+    TEST("double free counted, no crash",
+         engine_get_stats()->double_frees == before + 1);
+}
+
+static void test_interior_free_detected(void) {
+    printf("\n[10] Interior and stack pointer free\n");
+    char* block = malloc(32);
+    char local = 0;
+    char* volatile inside = block + 4;
+    char* volatile on_stack = &local;
+    uint64_t before = engine_get_stats()->bugs_detected;
+    free(inside);
+    free(on_stack);
+    TEST("both rejected, no crash",
+         engine_get_stats()->bugs_detected == before + 2);
+    free(block);
+}
+
+static void test_strdup_tracked(void) {
+    printf("\n[11] strdup / strndup\n");
+    uint64_t before = engine_get_stats()->total_allocs;
+    char* a = strdup("hello");
+    char* b = strndup("hello", 3);
+    TEST("both tracked", engine_get_stats()->total_allocs == before + 2);
+    TEST("contents correct", !strcmp(a, "hello") && !strcmp(b, "hel"));
+    free(a);
+    free(b);
+}
+
+static void test_pool_reuse(void) {
+    printf("\n[12] Record pool is recycled\n");
+    for (int i = 0; i < 3 * ENGINE_MAX_ALLOCS; i++) free(malloc(1));
+    uint64_t before = engine_get_stats()->total_allocs;
+    void* p = malloc(1);
+    TEST("still tracked after many cycles",
+         engine_get_stats()->total_allocs == before + 1);
+    free(p);
+}
+
 int main(void) {
     printf("╔══════════════════════════════════════╗\n");
     printf("║  MemAnalyzer — Canary Test Suite     ║\n");
@@ -110,6 +174,12 @@ int main(void) {
     test_realloc_zero();
     test_free_null();
     test_large_alloc();
+
+    test_late_write_detected();
+    test_double_free_detected();
+    test_interior_free_detected();
+    test_strdup_tracked();
+    test_pool_reuse();
 
     printf("\n  ────────────────────────────────────\n");
     printf("  Results: %d passed  %d failed\n\n", pass, fail);
