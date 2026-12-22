@@ -3,7 +3,7 @@
 **GCC-based Dynamic Memory Profiler — Introspection Engine**  
 *PSU Systems Project*
 
-A runtime memory bug detector for C programs, built around a custom **introspection engine** written entirely in C. The engine intercepts every heap operation at the linker level, maintains a parallel shadow heap with canary guards and a quarantine for freed blocks, and streams structured telemetry to a D3.js dashboard for interactive analysis.
+A runtime memory bug detector for C programs, built around a custom **introspection engine** written entirely in C. The engine intercepts every heap operation at the linker level, maintains a parallel shadow heap with canary guards and a quarantine for freed blocks, and streams structured telemetry to a React + D3 dashboard for interactive analysis.
 
 Detected bug classes: **memory leaks**, **double free**, **invalid free**, **heap overflow/underflow** (via canary), and **writes** after free or through stale `realloc` pointers.
 
@@ -40,7 +40,8 @@ memanalyzer/
 │   └── target_app.c                #   8 nuanced, non-obvious memory bugs
 │
 ├── dashboard/                      # Frontend visualizer
-│   ├── memanalyzer_v2.html         #   Single-file D3.js dashboard
+│   ├── app/                        #   React + D3 source (Vite)
+│   ├── memanalyzer_v2.html         #   Built single-file dashboard
 │   └── memtrace.json               #   Last trace output (auto-updated by make run)
 │
 ├── tests/                          # Test suite
@@ -142,12 +143,16 @@ typedef enum {
 | Panel | Description |
 |---|---|
 | **Heap Timeline** | Live heap bytes over execution time. Bug markers as vertical dashed lines. |
-| **Bug Report** | Classified defects table with severity badges, addresses, call sites, and explanations. |
-| **Allocation Hotspots** | Bar chart of call sites by allocation count — pinpoints the most allocating code paths. |
-| **Size Distribution** | Histogram of allocation sizes, bucketed by order of magnitude. |
-| **Fragmentation Map** | Address-space visualization of live vs. freed blocks with a fragmentation score. |
-| **Realloc Pressure** | List of realloc operations showing growth/shrink direction and size ratios. |
-| **Raw Event Stream** | Scrollable log of every event with timestamps, addresses, and call sites. |
+| **Heap Fragmentation** | Score over time, with a slider and an address map of the live blocks at each step. |
+| **Bug Report** | Defects table, filterable by type, with addresses, call sites and details. |
+| **Allocation Hotspots** | Call sites ranked by allocation count. |
+| **Size Distribution** | Histogram of allocation sizes. |
+| **Realloc Pressure** | Each realloc with its old and new address and size. |
+| **Raw Event Stream** | Every event with timestamp, address and call site. |
+
+The fragmentation score is `1 − largest hole ÷ all hole bytes`, where holes are the gaps between live tracked blocks after guard space is subtracted. It describes the *instrumented* heap: gaps also include quarantined blocks and memory the engine does not track (such as libc's own buffers), so treat it as a trend rather than an exact measure.
+
+The built page is committed, so viewing it needs no Node. To change it, edit `dashboard/app/` and run `make dashboard`.
 
 ---
 
@@ -160,6 +165,7 @@ typedef enum {
 | Linux (x86-64) | — | `backtrace()`, `/proc` needed |
 | Python 3 | ≥ 3.8 | For `scripts/analyze.py` and test harness |
 | Browser | Any modern | For `dashboard/memanalyzer_v2.html` |
+| Node.js | ≥ 20.19 | Only to rebuild the dashboard |
 
 ---
 
@@ -181,6 +187,9 @@ make run-preload
 # Run test suite and static analysis
 make test
 make check
+
+# Rebuild the React dashboard (needs Node)
+make dashboard
 
 # Clean build artifacts
 make clean

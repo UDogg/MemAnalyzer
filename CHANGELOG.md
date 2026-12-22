@@ -13,6 +13,8 @@
 - The test script no longer exits after its first passing check.
 
 ### Added
+- React + D3 dashboard with bug filters and a fragmentation timeline and
+  heap map.
 - Use-after-free and stale-`realloc` write detection (poison + quarantine).
 - Call sites reported as `op@function+offset`.
 - `make check`, a CI workflow and a larger unit test suite.

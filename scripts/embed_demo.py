@@ -9,8 +9,8 @@ page = root / "dashboard" / "memanalyzer_v2.html"
 data = json.loads((root / "dashboard" / "memtrace.json").read_text())
 blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
 
-html, n = re.subn(r"^const DEMO_DATA = .*;$", lambda _: f"const DEMO_DATA = {blob};",
-                  page.read_text(), flags=re.M)
+tag = r'(<script id="demo-trace" type="application/json">).*?(</script>)'
+html, n = re.subn(tag, lambda m: m[1] + blob + m[2], page.read_text(), flags=re.S)
 if n != 1:
-    raise SystemExit("DEMO_DATA line not found")
+    raise SystemExit("demo-trace tag not found")
 page.write_text(html)

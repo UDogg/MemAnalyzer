@@ -110,6 +110,8 @@ Events are streamed to `memtrace.json` as a JSON array. Each event object includ
 | `live_bytes` | Snapshot of total live bytes at event time |
 | `live_count` | Snapshot of live block count at event time |
 
+The `stats` block also carries `block_overhead`, the guard bytes around each block, which the dashboard subtracts when measuring holes.
+
 Flushing happens every `ENGINE_FLUSH_INTERVAL` (50) events to amortise `fwrite` overhead.
 
 ---

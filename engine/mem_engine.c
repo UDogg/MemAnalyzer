@@ -410,7 +410,7 @@ void engine_shutdown(void) {
             "\"peak_live_bytes\":%llu,\"current_live_bytes\":%llu,"
             "\"current_live_count\":%llu,\"bugs_detected\":%llu,"
             "\"canary_violations\":%llu,\"double_frees\":%llu,"
-            "\"use_after_frees\":%llu}\n}\n",
+            "\"use_after_frees\":%llu,\"block_overhead\":%d}\n}\n",
             (unsigned long long)s->total_allocs,
             (unsigned long long)s->total_frees,
             (unsigned long long)s->total_reallocs,
@@ -422,7 +422,8 @@ void engine_shutdown(void) {
             (unsigned long long)s->bugs_detected,
             (unsigned long long)s->canary_violations,
             (unsigned long long)s->double_frees,
-            (unsigned long long)s->use_after_frees);
+            (unsigned long long)s->use_after_frees,
+            (int)(ENGINE_RAW_SIZE(0)));
         fclose(_json_file);
         _json_file = NULL;
     }
