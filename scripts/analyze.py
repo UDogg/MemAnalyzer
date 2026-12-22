@@ -114,9 +114,7 @@ def main():
     print(f"\n{BOLD}{'═'*62}{NC}\n")
 
     # Exit code: non-zero if critical bugs found
-    sys.exit(1 if (s.get("use_after_frees",0) > 0 or
-                   s.get("canary_violations",0) > 0 or
-                   s.get("double_frees",0) > 0) else 0)
+    sys.exit(1 if critical else 0)
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - name: Build
+        run: make all preload
+      - name: Test
+        run: make test
+      - name: Static analysis
+        run: make check
+      - name: Upload trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: memtrace
+          path: build/memtrace.json

@@ -6,26 +6,27 @@
  * is available as __real_X.
  *
  * Pointer invariant (critical):
- *   raw_ptr  = __real_malloc(size + 2 * CANARY_SIZE)
+ *   raw_ptr  = __real_malloc(ENGINE_RAW_SIZE(size))
  *   user_ptr = raw_ptr + CANARY_SIZE        ← returned to app
  *
- *   __wrap_free must recover raw_ptr from the shadow heap
- *   before calling __real_free — never free the user_ptr.
+ *   The shadow heap maps user_ptr back to raw_ptr; only the raw
+ *   pointer is ever handed to __real_free.
  *
  * Re-entrancy:
  *   Thread-local _intercept_active prevents recursive entry
- *   when engine I/O (fprintf, fopen) itself calls malloc.
+ *   while the engine itself is running.
  *
- * Compile with:
- *   gcc ... -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,\
- *              --wrap=calloc,--wrap=strdup,--wrap=strndup
+ * Link with:
+ *   -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,
+ *       --wrap=strdup,--wrap=strndup
  * ============================================================ */
 
 #define _GNU_SOURCE
 #include "mem_engine.h"
+#include <dlfcn.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <errno.h>
 
 /* ── Real allocator symbols (injected by linker --wrap) ────── */
 extern void* __real_malloc  (size_t);
@@ -38,147 +39,101 @@ extern char* __real_strndup (const char*, size_t);
 /* Thread-local re-entrancy guard */
 static __thread int _intercept_active = 0;
 
-/* ── Lazy engine init ───────────────────────────────────────── */
-/* engine_init() is idempotent; calling it from every wrapper
- * ensures the engine is ready even if __attribute__((constructor))
- * ordering is unpredictable in complex link scenarios.           */
-static inline void _ensure_init(void) {
-    extern int _engine_initialized(void);  /* weak check — see mem_engine.c */
-    /* Use the flag directly; engine_init() checks _initialized internally */
-    engine_init();
+__attribute__((constructor))
+static void _register_release(void) { engine_set_release(__real_free); }
+
+/* "malloc@function+0x1f". Needs -rdynamic for symbol names. */
+static void _site(char* out, size_t n, const char* op, void* caller) {
+    Dl_info info;
+    if (dladdr(caller, &info) && info.dli_sname)
+        snprintf(out, n, "%s@%.40s+0x%tx", op, info.dli_sname,
+                 (char*)caller - (char*)info.dli_saddr);
+    else
+        snprintf(out, n, "%s@%p", op, caller);
 }
 
-/* ── __wrap_malloc ──────────────────────────────────────────── */
+static int _too_big(size_t size) {
+    if (size <= SIZE_MAX - ENGINE_RAW_SIZE(0)) return 0;
+    errno = ENOMEM;
+    return 1;
+}
+
+static void* _tracked_alloc(size_t size, int zero, const char* op, void* caller) {
+    if (_too_big(size)) return NULL;
+    void* raw = __real_malloc(ENGINE_RAW_SIZE(size));
+    if (!raw) return NULL;
+    if (zero) memset(raw, 0, ENGINE_RAW_SIZE(size));
+
+    _intercept_active = 1;
+    char site[64];
+    _site(site, sizeof(site), op, caller);
+    void* user = engine_on_alloc(raw, size, site);
+    _intercept_active = 0;
+    return user;
+}
+
+#define CALLER __builtin_return_address(0)
+
 void* __wrap_malloc(size_t size) {
-    if (_intercept_active || size == 0)
-        return __real_malloc(size);
-
-    _ensure_init();
-
-    /* Overflow guard: reject absurd sizes before adding canary space */
-    if (size > (SIZE_MAX - 2 * ENGINE_CANARY_SIZE)) {
-        errno = ENOMEM;
-        return NULL;
-    }
-
-    void* raw = __real_malloc(size + 2 * ENGINE_CANARY_SIZE);
-    if (!raw) return NULL;
-
-    _intercept_active = 1;
-    void* user = engine_on_alloc(raw, size, "malloc");
-    _intercept_active = 0;
-    return user;
+    if (_intercept_active) return __real_malloc(size);
+    return _tracked_alloc(size, 0, "malloc", CALLER);
 }
 
-/* ── __wrap_calloc ──────────────────────────────────────────── */
 void* __wrap_calloc(size_t nmemb, size_t size) {
-    if (_intercept_active || nmemb == 0 || size == 0)
-        return __real_calloc(nmemb, size);
-
-    _ensure_init();
-
-    /* Multiplication overflow check */
-    if (nmemb > SIZE_MAX / size) { errno = ENOMEM; return NULL; }
-    size_t user_size = nmemb * size;
-    if (user_size > (SIZE_MAX - 2 * ENGINE_CANARY_SIZE)) { errno = ENOMEM; return NULL; }
-
-    void* raw = __real_malloc(user_size + 2 * ENGINE_CANARY_SIZE);
-    if (!raw) return NULL;
-    /* Zero the entire raw block (canaries will be overwritten) */
-    memset(raw, 0, user_size + 2 * ENGINE_CANARY_SIZE);
-
-    _intercept_active = 1;
-    void* user = engine_on_alloc(raw, user_size, "calloc");
-    _intercept_active = 0;
-    return user;
+    if (_intercept_active) return __real_calloc(nmemb, size);
+    if (size && nmemb > SIZE_MAX / size) { errno = ENOMEM; return NULL; }
+    return _tracked_alloc(nmemb * size, 1, "calloc", CALLER);
 }
 
-/* ── __wrap_realloc ─────────────────────────────────────────── */
-void* __wrap_realloc(void* old_user, size_t new_size) {
-    if (!old_user)    return __wrap_malloc(new_size);
-    if (new_size == 0) { __wrap_free(old_user); return NULL; }
-    if (_intercept_active) return __real_realloc(old_user, new_size);
-
-    _ensure_init();
-
-    if (new_size > (SIZE_MAX - 2 * ENGINE_CANARY_SIZE)) { errno = ENOMEM; return NULL; }
-
+static void _tracked_free(void* user_ptr, void* caller) {
     _intercept_active = 1;
-    AllocRecord* rec = engine_find(old_user);
+    char site[64];
+    _site(site, sizeof(site), "free", caller);
+    engine_on_free(user_ptr, site);
     _intercept_active = 0;
-
-    void*  old_raw = rec ? rec->raw_ptr   : old_user;
-    size_t old_sz  = rec ? rec->user_size : 0;
-
-    void* new_raw = __real_realloc(old_raw, new_size + 2 * ENGINE_CANARY_SIZE);
-    if (!new_raw) return NULL;   /* old block still valid per POSIX */
-
-    _intercept_active = 1;
-    void* new_user = engine_on_realloc(old_user, new_raw, old_sz, new_size, "realloc");
-    _intercept_active = 0;
-    return new_user;
 }
 
-/* ── __wrap_free ────────────────────────────────────────────── */
 void __wrap_free(void* user_ptr) {
     if (!user_ptr) return;
     if (_intercept_active) { __real_free(user_ptr); return; }
-
-    _ensure_init();
-
-    _intercept_active = 1;
-    AllocRecord* rec = engine_find(user_ptr);
-    _intercept_active = 0;
-
-    if (!rec) {
-        /* Pointer not in shadow heap — could be pre-init or a system alloc.
-         * Log it and free it directly (raw == user for untracked ptrs). */
-        _intercept_active = 1;
-        engine_on_free(user_ptr, "free/untracked");
-        _intercept_active = 0;
-        __real_free(user_ptr);
-        return;
-    }
-
-    if (rec->freed) {
-        /* Double-free: log only, never free twice */
-        _intercept_active = 1;
-        engine_on_free(user_ptr, "free/double");
-        _intercept_active = 0;
-        return;
-    }
-
-    void* raw_ptr = rec->raw_ptr;   /* MUST free raw, not user */
-
-    _intercept_active = 1;
-    engine_on_free(user_ptr, "free");
-    _intercept_active = 0;
-
-    __real_free(raw_ptr);
+    _tracked_free(user_ptr, CALLER);
 }
 
-/* ── __wrap_strdup ──────────────────────────────────────────── */
-/* strdup is not covered by --wrap=malloc because libc's internal
- * strdup may call its own malloc directly. We intercept it here. */
+void* __wrap_realloc(void* old_user, size_t new_size) {
+    if (_intercept_active) return __real_realloc(old_user, new_size);
+    if (!old_user) return _tracked_alloc(new_size, 0, "realloc", CALLER);
+    if (new_size == 0) { _tracked_free(old_user, CALLER); return NULL; }
+
+    size_t old_size;
+    if (!engine_block_size(old_user, &old_size))
+        return __real_realloc(old_user, new_size);   /* not ours */
+    if (_too_big(new_size)) return NULL;
+
+    void* raw = __real_malloc(ENGINE_RAW_SIZE(new_size));
+    if (!raw) return NULL;                            /* old block still valid */
+
+    _intercept_active = 1;
+    char site[64];
+    _site(site, sizeof(site), "realloc", CALLER);
+    void* user = engine_on_realloc(old_user, raw, new_size, site);
+    if (!user) __real_free(raw);
+    _intercept_active = 0;
+    return user;
+}
+
+/* libc's strdup allocates internally, bypassing --wrap=malloc. */
 char* __wrap_strdup(const char* s) {
-    if (!s || _intercept_active) return __real_strdup(s);
-
-    _ensure_init();
-
-    size_t len = strlen(s) + 1;  /* +1 for null terminator */
-    char* p = (char*)__wrap_malloc(len);
+    if (_intercept_active) return __real_strdup(s);
+    size_t len = strlen(s) + 1;
+    char* p = _tracked_alloc(len, 0, "strdup", CALLER);
     if (p) memcpy(p, s, len);
     return p;
 }
 
-/* ── __wrap_strndup ─────────────────────────────────────────── */
 char* __wrap_strndup(const char* s, size_t n) {
-    if (!s || _intercept_active) return __real_strndup(s, n);
-
-    _ensure_init();
-
+    if (_intercept_active) return __real_strndup(s, n);
     size_t len = strnlen(s, n);
-    char* p = (char*)__wrap_malloc(len + 1);
+    char* p = _tracked_alloc(len + 1, 0, "strndup", CALLER);
     if (p) { memcpy(p, s, len); p[len] = '\0'; }
     return p;
 }

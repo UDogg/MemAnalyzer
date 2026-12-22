@@ -1,5 +1,8 @@
 # GDB Source Citations — MemAnalyzer
 
+> **Note:** `engine/gdb_integration.c` is not currently in this repository, so
+> the line ranges and percentages below cannot be checked against it.
+
 *This document catalogs every section of `engine/gdb_integration.c`
 that is derived from or modeled on GNU Debugger (GDB) source code.*
 

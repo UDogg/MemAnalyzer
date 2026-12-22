@@ -2,8 +2,7 @@
  * mem_engine.h  —  MemAnalyzer Introspection Engine v2
  *
  * Public API, configuration constants, and shared types.
- * Include this in engine/ files and in the target if you want
- * compile-time call-site macros (MA_MALLOC / MA_FREE).
+ * Include this in engine/ files and in code that reads engine stats.
  * ============================================================ */
 #ifndef MEM_ENGINE_H
 #define MEM_ENGINE_H
@@ -33,8 +32,16 @@ extern "C" {
 #  define ENGINE_CANARY_VALUE    0xDEADBEEFCAFEBABEULL
 #endif
 #ifndef ENGINE_CANARY_SIZE
-#  define ENGINE_CANARY_SIZE     8     /* guard bytes before/after each block */
+#  define ENGINE_CANARY_SIZE     16    /* guard bytes before/after; keep a multiple of 16 */
 #endif
+#ifndef ENGINE_REDZONE_SIZE
+#  define ENGINE_REDZONE_SIZE    128   /* slack after the tail canary, absorbs overruns */
+#endif
+#ifndef ENGINE_QUARANTINE_BLOCKS
+#  define ENGINE_QUARANTINE_BLOCKS 256 /* freed blocks held back to catch late writes */
+#endif
+#define ENGINE_POISON_BYTE       0xDE
+#define ENGINE_RAW_SIZE(n)       ((n) + 2 * ENGINE_CANARY_SIZE + ENGINE_REDZONE_SIZE)
 #ifndef ENGINE_HASH_BUCKETS
 #  define ENGINE_HASH_BUCKETS    1024  /* must be a power of 2 */
 #endif
@@ -100,31 +107,23 @@ void  track_free (void* ptr);              /* look up size, record free  */
 
 /* ── Full shadow-heap engine (--wrap path) ──────────────────── */
 void engine_init    (void);           /* idempotent; safe to call early  */
-void engine_shutdown(void);           /* destructor: canary scan + JSON  */
+void engine_shutdown(void);           /* destructor: final scan + JSON   */
+
+/* The engine never calls free() itself: the interceptor supplies it. */
+void engine_set_release(void (*release)(void*));
 
 void* engine_on_alloc  (void* raw_ptr, size_t size, const char* site);
 void  engine_on_free   (void* user_ptr, const char* site);
 void* engine_on_realloc(void* old_user, void* new_raw,
-                         size_t old_sz, size_t new_sz, const char* site);
+                         size_t new_sz, const char* site);
+/* 1 = user_ptr is a live tracked block; *size receives its size. */
+int   engine_block_size(void* user_ptr, size_t* size);
 
 AllocRecord* engine_find          (void* user_ptr);
 void         engine_write_canaries(AllocRecord* rec);
 int          engine_check_canaries(AllocRecord* rec); /* 1 = clean       */
 void         engine_flush_json    (void);
 EngineStats* engine_get_stats     (void);
-
-/* ── Optional compile-time call-site macros ─────────────────── */
-/* Wrap malloc/free with __FILE__:__LINE__ site strings.
- * #define MA_INSTRUMENT before including this header to enable. */
-#ifdef MA_INSTRUMENT
-#  include <stdlib.h>
-#  define MA_SITE_STR_(f,l) f ":" #l
-#  define MA_SITE_STR(f,l)  MA_SITE_STR_(f,l)
-#  define MA_SITE            MA_SITE_STR(__FILE__, __LINE__)
-#  define ma_malloc(sz)      engine_on_alloc(__real_malloc((sz)+2*ENGINE_CANARY_SIZE),(sz),MA_SITE)
-#  define ma_free(p)         engine_on_free((p), MA_SITE)
-#  define ma_calloc(n,sz)    engine_on_alloc(__real_calloc(1,(n)*(sz)+2*ENGINE_CANARY_SIZE),(n)*(sz),MA_SITE)
-#endif
 
 #ifdef __cplusplus
 }
