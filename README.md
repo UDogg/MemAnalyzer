@@ -23,6 +23,24 @@ make run      # run the demo, refresh the trace and the dashboard
 # open dashboard/memanalyzer_v2.html → click "Load JSON" → select memtrace.json
 ```
 
+### Profile your own program
+
+```bash
+make lib
+```
+
+```bash
+gcc -g -fno-builtin your_app.c build/libmemanalyzer.a @build/wrap.flags -rdynamic -lpthread -ldl -o your_app
+```
+
+Run `./your_app`; it writes `memtrace.json` to the current directory. Load that file in the dashboard or pass it to `scripts/analyze.py`.
+
+- `-fno-builtin` stops GCC from optimising allocations away before the engine sees them.
+- If the program crashes, the trace up to that point is still readable, but has no leak report.
+- After `fork()`, only the parent is traced.
+- Allocations made inside prebuilt shared libraries are not wrapped.
+- Up to 131,072 blocks are tracked at once; the run reports how many were missed beyond that.
+
 ---
 
 ## Project Structure
@@ -184,6 +202,9 @@ python3 scripts/analyze.py
 # Leak summary for an uninstrumented binary
 make run-preload
 
+# Library for your own program
+make lib
+
 # Run test suite and static analysis
 make test
 make check
@@ -202,7 +223,7 @@ make clean
 Constants in `engine/mem_engine.h`:
 
 ```c
-#define ENGINE_MAX_ALLOCS       8192   // shadow heap pool size
+#define ENGINE_MAX_ALLOCS     131072   // shadow heap pool size
 #define ENGINE_MAX_STACK_DEPTH    16   // frames captured per alloc
 #define ENGINE_CANARY_VALUE  0xDEADBEEFCAFEBABEULL
 #define ENGINE_CANARY_SIZE       16   // guard bytes before/after
@@ -210,7 +231,7 @@ Constants in `engine/mem_engine.h`:
 #define ENGINE_QUARANTINE_BLOCKS 256  // freed blocks kept under watch
 #define ENGINE_HASH_BUCKETS    1024   // hash table width
 #define ENGINE_JSON_PATH  "memtrace.json"
-#define ENGINE_FLUSH_INTERVAL     50  // events between fflush()
+#define ENGINE_FLUSH_INTERVAL      1  // events between fflush()
 ```
 
 ---

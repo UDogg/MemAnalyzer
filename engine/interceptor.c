@@ -17,8 +17,7 @@
  *   while the engine itself is running.
  *
  * Link with:
- *   -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,
- *       --wrap=strdup,--wrap=strndup
+ *   the flags in build/wrap.flags (see `make lib`)
  * ============================================================ */
 
 #define _GNU_SOURCE
@@ -27,6 +26,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/types.h>
 
 /* ── Real allocator symbols (injected by linker --wrap) ────── */
 extern void* __real_malloc  (size_t);
@@ -99,10 +99,9 @@ void __wrap_free(void* user_ptr) {
     _tracked_free(user_ptr, CALLER);
 }
 
-void* __wrap_realloc(void* old_user, size_t new_size) {
-    if (_intercept_active) return __real_realloc(old_user, new_size);
-    if (!old_user) return _tracked_alloc(new_size, 0, "realloc", CALLER);
-    if (new_size == 0) { _tracked_free(old_user, CALLER); return NULL; }
+static void* _tracked_realloc(void* old_user, size_t new_size, void* caller) {
+    if (!old_user) return _tracked_alloc(new_size, 0, "realloc", caller);
+    if (new_size == 0) { _tracked_free(old_user, caller); return NULL; }
 
     size_t old_size;
     if (!engine_block_size(old_user, &old_size))
@@ -114,11 +113,62 @@ void* __wrap_realloc(void* old_user, size_t new_size) {
 
     _intercept_active = 1;
     char site[64];
-    _site(site, sizeof(site), "realloc", CALLER);
+    _site(site, sizeof(site), "realloc", caller);
     void* user = engine_on_realloc(old_user, raw, new_size, site);
     if (!user) __real_free(raw);
     _intercept_active = 0;
     return user;
+}
+
+void* __wrap_realloc(void* old_user, size_t new_size) {
+    if (_intercept_active) return __real_realloc(old_user, new_size);
+    return _tracked_realloc(old_user, new_size, CALLER);
+}
+
+/* The libc functions below call realloc() internally, where --wrap
+ * can't see it: handed one of our offset pointers, glibc would abort. */
+void* __wrap_reallocarray(void* ptr, size_t nmemb, size_t size) {
+    if (size && nmemb > SIZE_MAX / size) { errno = ENOMEM; return NULL; }
+    return _tracked_realloc(ptr, nmemb * size, CALLER);
+}
+
+static ssize_t _getdelim(char** line, size_t* n, int delim, FILE* f, void* caller) {
+    if (!line || !n || !f) { errno = EINVAL; return -1; }
+    if (!*line || *n == 0) {
+        char* fresh = _tracked_realloc(*line, 128, caller);
+        if (!fresh) return -1;
+        *line = fresh;
+        *n = 128;
+    }
+
+    size_t len = 0;
+    int c = EOF;
+    flockfile(f);
+    while (c != delim && (c = getc_unlocked(f)) != EOF) {
+        if (len + 2 > *n) {                      /* room for c and '\0' */
+            char* bigger = _tracked_realloc(*line, *n * 2, caller);
+            if (!bigger) { funlockfile(f); return -1; }
+            *line = bigger;
+            *n *= 2;
+        }
+        (*line)[len++] = (char)c;
+    }
+    funlockfile(f);
+    (*line)[len] = '\0';
+    return len ? (ssize_t)len : -1;
+}
+
+ssize_t __wrap_getline(char** line, size_t* n, FILE* f) {
+    return _getdelim(line, n, '\n', f, CALLER);
+}
+
+ssize_t __wrap_getdelim(char** line, size_t* n, int delim, FILE* f) {
+    return _getdelim(line, n, delim, f, CALLER);
+}
+
+/* What optimised builds call for getline(). */
+ssize_t __wrap___getdelim(char** line, size_t* n, int delim, FILE* f) {
+    return _getdelim(line, n, delim, f, CALLER);
 }
 
 /* libc's strdup allocates internally, bypassing --wrap=malloc. */

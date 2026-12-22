@@ -3,6 +3,10 @@
 ## 2.0.0
 
 ### Fixed
+- `getline`, `getdelim` and `reallocarray` no longer abort on tracked buffers.
+- `fork()` no longer corrupts the trace.
+- Blocks freed by the program's destructors are not reported as leaks.
+- Tracking more than a few thousand live blocks is no longer quadratic.
 - The build no longer fails when `engine/gdb_integration.c` is absent.
 - Added the missing `--wrap=strdup,strndup` link flags.
 - Double frees and invalid frees are reported instead of crashing.
@@ -13,6 +17,9 @@
 - The test script no longer exits after its first passing check.
 
 ### Added
+- `make lib` to profile your own program.
+- Traces cut short by a crash can still be read.
+- A warning when the block pool is full (now 131,072, up from 8,192).
 - React + D3 dashboard with bug filters and a fragmentation timeline and
   heap map.
 - Use-after-free and stale-`realloc` write detection (poison + quarantine).

@@ -7,11 +7,49 @@ const DEFAULT_OVERHEAD = 160;
 // A gap this large separates two memory regions rather than being a hole.
 const REGION_GAP = 1 << 20;
 
+// Rebuilds a trace whose program died before the file was closed.
+function recover(text) {
+  const events = [];
+  for (const line of text.split('\n')) {
+    try {
+      const e = JSON.parse(line.trim().replace(/,$/, ''));
+      if (e?.type) events.push(e);
+    } catch { /* header, or a half-written last line */ }
+  }
+  const of = type => events.filter(e => e.type === type);
+  const bugs = of('BUG');
+  const count = (...names) => bugs.filter(b => names.includes(b.bug)).length;
+  return { truncated: true, events, stats: {
+    total_allocs: of('ALLOC').length,
+    total_frees: of('FREE').length,
+    total_reallocs: of('REALLOC').length,
+    total_bytes_allocated: of('ALLOC').reduce((n, e) => n + e.size, 0)
+      + of('REALLOC').reduce((n, e) => n + e.new_size, 0),
+    peak_live_bytes: events.reduce((n, e) => Math.max(n, e.live_bytes), 0),
+    current_live_bytes: events.at(-1)?.live_bytes ?? 0,
+    bugs_detected: bugs.length,
+    canary_violations: count('OVERFLOW', 'UNDERFLOW'),
+  } };
+}
+
 export function parseTrace(text) {
-  const data = JSON.parse(text);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    if (!text.startsWith('{\n  "events": [')) throw err;
+    return recover(text);
+  }
   if (!data || !Array.isArray(data.events) || !data.stats)
     throw new Error('not a MemAnalyzer trace (needs "events" and "stats")');
   return data;
+}
+
+// At most `limit` items, evenly spaced, always keeping the last one.
+export function sample(items, limit) {
+  if (items.length <= limit) return items;
+  const step = (items.length - 1) / (limit - 1);
+  return Array.from({ length: limit }, (_, i) => items[Math.round(i * step)]);
 }
 
 export function holesOf(blocks, overhead) {
@@ -42,21 +80,27 @@ function apply(live, e) {
   });
 }
 
-// One summary per allocator call. Block lists aren't kept, so long traces
-// stay small; use blocksAt() for the heap at one step.
-export function replay({ events, stats }) {
+// Heap summaries at up to `limit` allocator calls. Block lists aren't kept,
+// so long traces stay small; use blocksAt() for the heap at one step.
+export function replay({ events, stats }, limit = 200) {
   const overhead = stats.block_overhead ?? DEFAULT_OVERHEAD;
+  const ops = events.filter(isHeapOp);
+  const wanted = new Set(sample(ops.map((_, i) => i), limit));
   const live = new Map();
-  return events.filter(isHeapOp).map(e => {
+  const frames = [];
+  ops.forEach((e, step) => {
     apply(live, e);
+    if (!wanted.has(step)) return;
     const holes = holesOf(live.values(), overhead);
-    return {
+    frames.push({
+      step,
       liveCount: live.size,
       holeBytes: holes.reduce((a, b) => a + b, 0),
       largestHole: holes.reduce((a, b) => Math.max(a, b), 0),
       score: fragmentationScore(holes),
-    };
+    });
   });
+  return frames;
 }
 
 export function blocksAt({ events }, step) {

@@ -43,7 +43,7 @@ export function SizeDistribution({ events }) {
 }
 
 export function Reallocs({ events }) {
-  const list = events.filter(e => e.type === 'REALLOC');
+  const list = events.filter(e => e.type === 'REALLOC').slice(-500);
   if (!list.length) return <div className="empty-msg">No realloc operations in trace.</div>;
   return (
     <div className="bug-scroll">
@@ -69,7 +69,8 @@ export function EventLog({ events }) {
   const t0 = events[0]?.ts ?? 0;
   return (
     <div className="evlog">
-      {events.map(e => (
+      {events.length > 500 && <div>… {events.length - 500} earlier events not shown</div>}
+      {events.slice(-500).map(e => (
         <div className="evlog-line" key={e.seq}>
           <span className="el-ts">{((e.ts - t0) / 1000).toFixed(2)}ms</span>
           <span className={`el-op ${e.type === 'REALLOC' ? 'R' : e.type[0]}`}>{e.type}</span>

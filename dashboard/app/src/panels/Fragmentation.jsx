@@ -5,6 +5,8 @@ import { useTooltip, useWidth } from '../ui.jsx';
 
 const PER_ROW = 4096;   // address bytes per heap-map row
 const ROW = 10;
+const MAX_ROWS = 64;    // keep huge heaps drawable
+const MAX_BLOCKS = 3000;
 
 // Score over time, plus a map of the live blocks at the selected step.
 export default function Fragmentation({ trace, frames }) {
@@ -16,7 +18,7 @@ export default function Fragmentation({ trace, frames }) {
 
   if (!frames.length) return <div className="empty-msg">No allocations in trace.</div>;
   const frame = frames[step];
-  const blocks = blocksAt(trace, step);
+  const blocks = blocksAt(trace, frame.step);
 
   const x = scaleLinear([0, frames.length - 1 || 1], [30, Math.max(30, width - 4)]);
   const y = scaleLinear([0, 1], [66, 6]);
@@ -24,7 +26,10 @@ export default function Fragmentation({ trace, frames }) {
   // Rows cover only the address ranges that ever hold a block.
   const rows = [...new Set(trace.events
     .filter(e => e.type === 'ALLOC' || e.type === 'REALLOC')
-    .map(e => Math.floor(parseInt(e.addr, 16) / PER_ROW)))].sort((a, b) => a - b);
+    .map(e => Math.floor(parseInt(e.addr, 16) / PER_ROW)))]
+    .sort((a, b) => a - b).slice(0, MAX_ROWS);
+  const rowOf = new Map(rows.map((row, i) => [row, i]));
+  const drawn = blocks.filter(b => rowOf.has(Math.floor(b.start / PER_ROW))).slice(0, MAX_BLOCKS);
   const col = scaleLinear([0, PER_ROW], [0, width]);
 
   return (
@@ -55,16 +60,17 @@ export default function Fragmentation({ trace, frames }) {
               {rows.map((row, i) => (
                 <rect key={row} y={i * (ROW + 2)} width={width} height={ROW} fill="rgba(255,255,255,0.03)" />
               ))}
-              {blocks.map(b => (
+              {drawn.map(b => (
                 <rect key={b.addr} x={col(b.start % PER_ROW)}
-                  y={rows.indexOf(Math.floor(b.start / PER_ROW)) * (ROW + 2)}
+                  y={rowOf.get(Math.floor(b.start / PER_ROW)) * (ROW + 2)}
                   width={Math.max(2, col(b.size))} height={ROW} fill="var(--amber)"
                   {...tip('LIVE BLOCK', [['Addr', b.addr], ['Size', fmtBytes(b.size)], ['Site', b.site]])} />
               ))}
             </svg>
           </div>
           <div className="ts-sub">
-            Step {step + 1} of {frames.length} · each row is {fmtBytes(PER_ROW)} of addresses ·
+            Step {step + 1} of {frames.length} ·
+            {drawn.length < blocks.length && ` showing ${drawn.length} of ${blocks.length} blocks ·`} each row is {fmtBytes(PER_ROW)} of addresses ·
             score = 1 − largest hole ÷ all hole bytes
           </div>
         </>

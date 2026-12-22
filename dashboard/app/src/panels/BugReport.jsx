@@ -34,7 +34,7 @@ export default function BugReport({ events }) {
         <table className="bug-table">
           <thead><tr><th>Type</th><th>Address</th><th>Size</th><th>Site</th><th>Detail</th></tr></thead>
           <tbody>
-            {shown.map(b => {
+            {shown.slice(0, 500).map(b => {
               const [cls, label] = META[b.bug] ?? ['inv', b.bug];
               return (
                 <tr key={b.seq}>
@@ -48,6 +48,7 @@ export default function BugReport({ events }) {
             })}
           </tbody>
         </table>
+        {shown.length > 500 && <div className="ts-sub">Showing 500 of {shown.length}</div>}
       </div>
     </>
   );

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseTrace, holesOf, fragmentationScore, replay, blocksAt, hotspots, sizeBuckets,
+  parseTrace, holesOf, fragmentationScore, replay, blocksAt, hotspots, sizeBuckets, sample,
 } from '../src/trace.js';
 
 const ev = (type, addr, size, extra = {}) =>
@@ -45,4 +45,17 @@ test('hotspots and size buckets', () => {
 
 test('parseTrace rejects other JSON', () => {
   assert.throws(() => parseTrace('{}'), /not a MemAnalyzer trace/);
+});
+
+test('recovers a trace cut off by a crash', () => {
+  const text = '{\n  "events": [\n    {"type":"ALLOC","size":8,"live_bytes":8},\n    {"type":"AL';
+  const t = parseTrace(text);
+  assert.equal(t.truncated, true);
+  assert.equal(t.stats.total_allocs, 1);
+});
+
+test('long traces are sampled, keeping both ends', () => {
+  const items = Array.from({ length: 10000 }, (_, i) => i);
+  const s = sample(items, 100);
+  assert.deepEqual([s.length, s[0], s.at(-1)], [100, 0, 9999]);
 });

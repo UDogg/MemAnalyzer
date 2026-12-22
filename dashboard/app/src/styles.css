@@ -273,3 +273,4 @@ label.btn { text-align:center; }
   .topbar, .topbar-stats, .statusbar { flex-wrap:wrap; }
   .bug-scroll { overflow-x:auto; }
 }
+.notice { padding:6px 16px; font-size:11px; color:var(--amber); background:var(--glow-a); }

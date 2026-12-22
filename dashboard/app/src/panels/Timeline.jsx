@@ -1,5 +1,5 @@
 import { area, extent, line, curveStepAfter, scaleLinear } from 'd3';
-import { fmtBytes } from '../trace.js';
+import { fmtBytes, sample } from '../trace.js';
 import { useTooltip, useWidth } from '../ui.jsx';
 
 const H = 200;
@@ -7,6 +7,7 @@ const M = { left: 58, right: 16, top: 10, bottom: 28 };
 
 export default function Timeline({ events, peak }) {
   const [ref, width] = useWidth();
+  const points = sample(events, 1500);
   const tip = useTooltip();
   const w = Math.max(0, width - M.left - M.right);
   const h = H - M.top - M.bottom;
@@ -33,13 +34,13 @@ export default function Timeline({ events, peak }) {
                 <text y={16} textAnchor="middle">{((v - t0) / 1000).toFixed(2)}ms</text>
               </g>
             ))}
-            <path d={shape(events)} fill="var(--glow-a)" />
-            <path d={edge(events)} fill="none" stroke="var(--amber)" strokeWidth={1.5} />
-            {events.filter(e => e.type === 'BUG').map(e => (
+            <path d={shape(points)} fill="var(--glow-a)" />
+            <path d={edge(points)} fill="none" stroke="var(--amber)" strokeWidth={1.5} />
+            {sample(events.filter(e => e.type === 'BUG'), 500).map(e => (
               <line key={e.seq} x1={x(e.ts)} x2={x(e.ts)} y2={h} strokeDasharray="2,6" opacity={0.5}
                 stroke={e.bug === 'LEAK' ? 'var(--amber)' : 'var(--red)'} />
             ))}
-            {events.filter(e => e.type !== 'BUG').map(e => (
+            {sample(events.filter(e => e.type !== 'BUG'), 500).map(e => (
               <circle key={e.seq} cx={x(e.ts)} cy={y(e.live_bytes)} r={2.5}
                 fill={e.type === 'FREE' ? 'var(--blue)' : e.type === 'REALLOC' ? 'var(--purple)' : 'var(--amber)'}
                 {...tip(e.type, [['Addr', e.addr], ['Size', fmtBytes(e.size)],

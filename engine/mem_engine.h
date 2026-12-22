@@ -23,7 +23,7 @@ extern "C" {
 
 /* ── Configuration (override with -DENGINE_MAX_ALLOCS=N etc.) ─ */
 #ifndef ENGINE_MAX_ALLOCS
-#  define ENGINE_MAX_ALLOCS      8192
+#  define ENGINE_MAX_ALLOCS      131072 /* blocks tracked at once */
 #endif
 #ifndef ENGINE_MAX_STACK_DEPTH
 #  define ENGINE_MAX_STACK_DEPTH   16
@@ -49,7 +49,7 @@ extern "C" {
 #  define ENGINE_JSON_PATH       "memtrace.json"
 #endif
 #ifndef ENGINE_FLUSH_INTERVAL
-#  define ENGINE_FLUSH_INTERVAL  50    /* fflush() every N events */
+#  define ENGINE_FLUSH_INTERVAL  1     /* fflush() every N events; 1 survives crashes */
 #endif
 
 /* ── Bug classification bitmask ─────────────────────────────── */
@@ -99,6 +99,7 @@ typedef struct {
     uint64_t double_frees;
     uint64_t use_after_frees;
     uint64_t event_seq;             /* monotonic JSON event counter      */
+    uint64_t untracked_allocs;      /* blocks missed: record pool full   */
 } EngineStats;
 
 /* ── Lightweight tracker (both --wrap and LD_PRELOAD paths) ─── */

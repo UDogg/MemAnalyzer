@@ -33,6 +33,15 @@ printf "\n  MemAnalyzer Test Suite\n  ──────────────
 printf "\n  [1] Engine unit tests\n"
 check "test_canary passes"            sh -c 'cd build && ./test_canary'
 
+rm -f build/memtrace.json
+check "getline, fork, destructors"    sh -c 'cd build && ./test_libc'
+check "trace valid after fork"        trace "not b and s['untracked_allocs'] == 0"
+
+rm -f build/memtrace.json
+(cd build && ./test_crash) >/dev/null 2>&1
+check "report survives a crash"       sh -c \
+    'out=$(python3 scripts/analyze.py build/memtrace.json); echo "$out" | grep "ended early"'
+
 printf "\n  [2] Demo target\n"
 rm -f build/memtrace.json
 check "instrumented demo exits 0"     sh -c 'cd build && ./memanalyzer_target'

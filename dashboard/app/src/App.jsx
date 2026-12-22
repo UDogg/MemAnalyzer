@@ -85,6 +85,13 @@ export default function App({ demo }) {
           {error && <div className="sb-item error" role="alert">{error}</div>}
         </div>
 
+        {trace?.truncated && (
+          <div className="notice">This trace ended early (crash or kill), so it has no leak report.</div>
+        )}
+        {trace?.stats.untracked_allocs > 0 && (
+          <div className="notice">{trace.stats.untracked_allocs} allocations were not checked.</div>
+        )}
+
         {!trace ? (
           <div className="empty-msg">Load a memtrace.json produced by the engine.</div>
         ) : (

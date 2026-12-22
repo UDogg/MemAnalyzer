@@ -4,7 +4,7 @@
  * Three sub-systems:
  *   1. Lightweight stats  — _stats struct, track_alloc/track_free,
  *                           _report() destructor
- *   2. Size-tracking table — _table[MAX_TRACKED] + _lookup_size()
+ *   2. Size-tracking table — hashed ptr→size map
  *   3. Full shadow heap   — canary guards, hash table, JSON reporter
  *                           (used by --wrap path in interceptor.c)
  *
@@ -47,8 +47,12 @@ static struct {
     size_t free_count;
 } _stats;
 
-__attribute__((destructor))
+/* Priority 101 runs after the program's own destructors. */
+static int _quiet = 0;              /* set in forked children */
+
+__attribute__((destructor(101)))
 static void _report(void) {
+    if (_quiet) return;
     fprintf(stderr,
         "\n[MemTracker] Summary\n"
         "  Allocations : %zu (%zu bytes)\n"
@@ -70,38 +74,48 @@ static void _report(void) {
  * We store every live ptr→size pair here so track_free()
  * can recover it and keep _stats.current accurate.
  * ═══════════════════════════════════════════════════════════ */
-#define MAX_TRACKED 65536
+#define TABLE_SLOTS (1u << 18)         /* power of 2 */
 
-static struct { void* ptr; size_t size; } _table[MAX_TRACKED];
-static int _table_n = 0;
+/* Open addressing with linear probing. */
+static struct { void* ptr; size_t size; } _table[TABLE_SLOTS];
+static size_t _table_n = 0;
 static pthread_mutex_t _table_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* Scan for ptr, clear the slot, and report its size. 0 = not found. */
-static int _lookup_size(void* ptr, size_t* size) {
-    for (int i = 0; i < _table_n; i++) {
-        if (_table[i].ptr == ptr) {
-            *size         = _table[i].size;
-            _table[i].ptr = NULL;   /* invalidate */
-            return 1;
-        }
-    }
-    return 0;
+static size_t _slot(const void* ptr) {
+    return (size_t)(((uintptr_t)ptr >> 4) * 0x9E3779B97F4A7C15ULL >> 32)
+           & (TABLE_SLOTS - 1);
 }
 
 static void _table_insert(void* ptr, size_t size) {
-    /* Prefer reusing an invalidated slot over appending */
-    for (int i = 0; i < _table_n; i++) {
-        if (_table[i].ptr == NULL) {
-            _table[i].ptr  = ptr;
-            _table[i].size = size;
-            return;
+    if (_table_n >= TABLE_SLOTS / 4 * 3) return;
+    size_t i = _slot(ptr);
+    while (_table[i].ptr) i = (i + 1) & (TABLE_SLOTS - 1);
+    _table[i].ptr  = ptr;
+    _table[i].size = size;
+    _table_n++;
+}
+
+/* Remove ptr and report its size. 0 = not found. */
+static int _lookup_size(void* ptr, size_t* size) {
+    size_t i = _slot(ptr);
+    while (_table[i].ptr != ptr) {
+        if (!_table[i].ptr) return 0;
+        i = (i + 1) & (TABLE_SLOTS - 1);
+    }
+    *size = _table[i].size;
+    _table_n--;
+    /* Shift later entries back so probe chains stay unbroken. */
+    size_t hole = i;
+    for (size_t j = (i + 1) & (TABLE_SLOTS - 1); _table[j].ptr;
+         j = (j + 1) & (TABLE_SLOTS - 1)) {
+        size_t home = _slot(_table[j].ptr);
+        if (((j - home) & (TABLE_SLOTS - 1)) >= ((j - hole) & (TABLE_SLOTS - 1))) {
+            _table[hole] = _table[j];
+            hole = j;
         }
     }
-    if (_table_n < MAX_TRACKED) {
-        _table[_table_n].ptr  = ptr;
-        _table[_table_n].size = size;
-        _table_n++;
-    }
+    _table[hole].ptr = NULL;
+    return 1;
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -363,10 +377,32 @@ static int _looks_like_heap(const void* ptr) {
     return result;
 }
 
+/* ── fork() ────────────────────────────────────────────────── */
+/* Only the parent writes the trace. Without this, parent and child
+ * would interleave into one file and corrupt it. */
+static void _fork_prepare(void) {
+    pthread_mutex_lock(&_engine_lock);
+    pthread_mutex_lock(&_table_lock);
+    if (_json_file) fflush(_json_file);
+}
+
+static void _fork_parent(void) {
+    pthread_mutex_unlock(&_table_lock);
+    pthread_mutex_unlock(&_engine_lock);
+}
+
+static void _fork_child(void) {
+    _json_file = NULL;      /* not closed: the parent still owns it */
+    _quiet = 1;
+    _finished = 1;
+    _fork_parent();
+}
+
 /* ── engine_init / engine_shutdown ─────────────────────────── */
 static void _init_locked(void) {
     if (_initialized) return;
     _initialized = 1;
+    pthread_atfork(_fork_prepare, _fork_parent, _fork_child);
     _json_file = fopen(ENGINE_JSON_PATH, "w");
     if (!_json_file) { perror("engine: cannot open " ENGINE_JSON_PATH); return; }
     fprintf(_json_file, "{\n  \"events\": [\n");
@@ -382,7 +418,6 @@ void engine_init(void) {
 
 void engine_set_release(void (*release)(void*)) { _release = release; }
 
-__attribute__((destructor))
 void engine_shutdown(void) {
     pthread_mutex_lock(&_engine_lock);
     if (!_initialized || _finished) { pthread_mutex_unlock(&_engine_lock); return; }
@@ -410,7 +445,7 @@ void engine_shutdown(void) {
             "\"peak_live_bytes\":%llu,\"current_live_bytes\":%llu,"
             "\"current_live_count\":%llu,\"bugs_detected\":%llu,"
             "\"canary_violations\":%llu,\"double_frees\":%llu,"
-            "\"use_after_frees\":%llu,\"block_overhead\":%d}\n}\n",
+            "\"use_after_frees\":%llu,\"untracked_allocs\":%llu,\"block_overhead\":%d}\n}\n",
             (unsigned long long)s->total_allocs,
             (unsigned long long)s->total_frees,
             (unsigned long long)s->total_reallocs,
@@ -423,13 +458,23 @@ void engine_shutdown(void) {
             (unsigned long long)s->canary_violations,
             (unsigned long long)s->double_frees,
             (unsigned long long)s->use_after_frees,
+            (unsigned long long)s->untracked_allocs,
             (int)(ENGINE_RAW_SIZE(0)));
         fclose(_json_file);
         _json_file = NULL;
     }
+    if (_engine_stats.untracked_allocs)
+        fprintf(stderr, "[MemEngine] %llu allocations were not checked; "
+                "rebuild with a larger -DENGINE_MAX_ALLOCS\n",
+                (unsigned long long)_engine_stats.untracked_allocs);
     /* Keep tracking: later destructors may still free our blocks. */
     pthread_mutex_unlock(&_engine_lock);
 }
+
+/* A static wrapper: GCC drops the priority if the attribute is put on
+ * a function the header already declared. */
+__attribute__((destructor(101)))
+static void _shutdown_at_exit(void) { engine_shutdown(); }
 
 /* ── on_alloc / on_free / on_realloc (called by interceptor.c) ─ */
 
@@ -468,6 +513,8 @@ void* engine_on_alloc(void* raw_ptr, size_t size, const char* site) {
         _engine_stats.total_allocs++;
         _emit_event("ALLOC", rec, NULL);
         user = rec->user_ptr;
+    } else {
+        _engine_stats.untracked_allocs++;
     }
     track_alloc(user, size);
     pthread_mutex_unlock(&_engine_lock);
