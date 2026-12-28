@@ -274,3 +274,6 @@ label.btn { text-align:center; }
   .bug-scroll { overflow-x:auto; }
 }
 .notice { padding:6px 16px; font-size:11px; color:var(--amber); background:var(--glow-a); }
+
+.runs { margin-bottom: 12px; font-size: 13px; }
+.runs a { color: inherit; }

@@ -1,0 +1,88 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"      # weekly: rebuild to pick up base-image patches
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        run: |
+          repo=ghcr.io/${GITHUB_REPOSITORY,,}
+          for target in web kernel; do
+            name=$repo; [ $target = kernel ] && name=$repo-kernel
+            docker build --pull --target $target \
+              --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              -t $name:latest -t $name:$GITHUB_SHA .
+            docker push --all-tags $name
+          done
+      - name: Extract the site
+        run: |
+          id=$(docker create ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA)
+          docker cp "$id":/usr/share/nginx/html site
+          docker rm "$id"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  pages:
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  # Runs only once a KUBE_CONFIG secret exists.
+  kubernetes:
+    needs: images
+    runs-on: ubuntu-latest
+    env:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.KUBE_CONFIG != ''
+      - name: Roll out to your cluster
+        if: env.KUBE_CONFIG != ''
+        run: |
+          install -m 600 /dev/null kubeconfig
+          printf '%s' "$KUBE_CONFIG" > kubeconfig
+          export KUBECONFIG=$PWD/kubeconfig
+          repo=ghcr.io/${GITHUB_REPOSITORY,,}
+          sed -i "s|$repo:latest|$repo:$GITHUB_SHA|; s|$repo-kernel:latest|$repo-kernel:$GITHUB_SHA|" deploy/k8s/*.yaml
+          kubectl delete job memanalyzer-kernel --ignore-not-found
+          scripts/k8s_smoke.sh
+      - name: No cluster configured
+        if: env.KUBE_CONFIG == ''
+        run: echo "Add a KUBE_CONFIG repository secret to deploy to a cluster."

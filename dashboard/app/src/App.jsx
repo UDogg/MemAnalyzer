@@ -92,8 +92,13 @@ export default function App({ demo }) {
           <div className="notice">{trace.stats.untracked_allocs} allocations were not checked.</div>
         )}
 
+        {location.protocol.startsWith('http') && (
+          <nav className="runs">
+            <a href="./">Userspace run</a> · <a href="kernel.html">Kernel run</a>
+          </nav>
+        )}
         {trace?.stats.guard_mode > 0 && (
-          <div className="notice">Recorded in guard mode: blocks sit on separate pages, so fragmentation is not meaningful.</div>
+          <div className="notice">Recorded in guard mode: blocks sit on separate pages, so the fragmentation view is hidden.</div>
         )}
 
         {!trace ? (
@@ -103,9 +108,11 @@ export default function App({ demo }) {
             <Panel span={3} title="Heap Timeline — Live Bytes Over Execution">
               <Timeline events={trace.events} peak={trace.stats.peak_live_bytes} />
             </Panel>
-            <Panel span={3} title="Heap Fragmentation" badge="instrumented heap">
-              <Fragmentation key={trace.events[0]?.ts} trace={trace} frames={frames} />
-            </Panel>
+            {!(trace.stats.guard_mode > 0) && (
+              <Panel span={3} title="Heap Fragmentation" badge="instrumented heap">
+                <Fragmentation key={trace.events[0]?.ts} trace={trace} frames={frames} />
+              </Panel>
+            )}
             <Panel span={2} title="Bug Report — Classified Defects">
               <BugReport events={trace.events} />
             </Panel>

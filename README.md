@@ -63,6 +63,39 @@ Good to know:
 
 ---
 
+## Bare-metal kernel
+
+`kernel/` is a small x86-64 kernel with no operating system under it: a Multiboot entry that switches to long mode, its own page tables, a page-fault handler, serial drivers and a `kmalloc` that gives every object its own pages between unmapped guard pages (the idea behind Linux's KFENCE). Its buggy "subsystems" are caught by the MMU, and the trace leaves through the second serial port in the dashboard's format.
+
+```bash
+sudo apt install qemu-system-x86
+```
+
+```bash
+make kernel-test   # boot it in QEMU and check the findings
+```
+
+It is a teaching kernel run in emulation, not a Linux kernel or module: one CPU, no processes, no interrupts beyond the page fault.
+
+---
+
+## Deployment
+
+`.github/workflows/deploy.yml` runs on every push to `main`, weekly, and on demand. It runs the full CI, pushes two images to GHCR, publishes the dashboard to GitHub Pages and, if configured, rolls out to Kubernetes.
+
+**One-time setup**
+
+1. *Settings → Pages → Source:* **GitHub Actions**. The site is then at `https://udogg.github.io/MemAnalyzer/` (`kernel.html` shows the kernel run).
+2. *Optional, your own cluster:* add a repository secret `KUBE_CONFIG` with a kubeconfig whose namespace you want to use, and make both GHCR packages public (or add a pull secret).
+
+```bash
+docker build -t memanalyzer . && docker run --rm -p 8080:8080 memanalyzer
+```
+
+**Automatic updates.** Dependabot checks npm, Docker and Actions weekly. `automerge.yml` merges minor and patch npm and Docker updates once CI passes, then redeploys; major versions and Actions updates wait for you. The weekly rebuild picks up base-image patches. GitHub pauses scheduled workflows after 60 days without repository activity, so re-enable it from the Actions tab if that happens.
+
+---
+
 ## Project Structure
 
 ```
@@ -76,6 +109,8 @@ memanalyzer/
 │   ├── app/                        #   React + D3 source (Vite)
 │   ├── memanalyzer_v2.html         #   Built single-file dashboard
 │   └── memtrace.json               #   Demo trace (refreshed by make run)
+├── kernel/                         # Bare-metal x86-64 kernel with a guarded kmalloc
+├── deploy/k8s/                     # Deployment, Service, kernel Job
 ├── tests/                          # Unit, libc, shared-library, guard, crash
 ├── scripts/                        # run_tests.sh, analyze.py, embed_demo.py
 ├── docs/ENGINE_DESIGN.md           # Architecture deep-dive
@@ -181,6 +216,8 @@ make run-preload   # run the demo built without the engine, preloaded
 make lib           # engine for your own program
 make test          # test suite
 make check         # cppcheck
+make kernel-test   # boot the kernel in QEMU
+make site          # the web site, into build/site/
 make dashboard     # rebuild the React dashboard (needs Node)
 make clean
 python3 scripts/analyze.py   # terminal report

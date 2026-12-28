@@ -1,0 +1,36 @@
+name: Auto-merge updates
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: ./.github/workflows/ci.yml
+
+  merge:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+      # Major versions wait for a person. So do GitHub Actions bumps: the
+      # workflow token is not allowed to change workflow files.
+      - name: Merge and redeploy
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          steps.meta.outputs.package-ecosystem != 'github_actions'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr merge --squash --match-head-commit "$HEAD" "$PR"
+          gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main

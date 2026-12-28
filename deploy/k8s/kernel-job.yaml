@@ -1,0 +1,27 @@
+# Boots the kernel inside a pod (software emulation: no /dev/kvm, no privileges)
+# and fails unless it finds exactly the planted bugs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: memanalyzer-kernel
+  labels: { app: memanalyzer }
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: kernel
+          image: ghcr.io/udogg/memanalyzer-kernel:latest
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }

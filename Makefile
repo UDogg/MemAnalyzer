@@ -19,7 +19,7 @@ BUILD_DIR  := build
 # The demo's bugs are intentional, so silence the matching warnings.
 DEMO_FLAGS := -DMA_ENGINE -Wno-use-after-free -Wno-unused-parameter
 
-.PHONY: all run preload run-preload lib dashboard test check clean help
+.PHONY: all run preload run-preload lib kernel kernel-run kernel-test dashboard site test check clean help
 
 all: $(BUILD_DIR)/memanalyzer_target
 
@@ -51,6 +51,40 @@ $(BUILD_DIR)/target_plain: $(TARGET_SRC) | $(BUILD_DIR)
 
 run-preload: $(BUILD_DIR)/target_plain $(BUILD_DIR)/libmemanalyzer.so
 	cd $(BUILD_DIR) && LD_PRELOAD=$(CURDIR)/$(BUILD_DIR)/libmemanalyzer.so ./target_plain
+
+# ── Bare-metal kernel (needs qemu-system-x86) ────────────────
+KERNEL_SRC    := kernel/boot.S kernel/serial.c kernel/mm.c kernel/main.c
+KERNEL_CFLAGS := -g -O1 -Wall -Wextra -m64 -ffreestanding -fno-builtin -fno-pic \
+                 -fno-pie -no-pie -mno-red-zone -mgeneral-regs-only \
+                 -fno-stack-protector -fno-asynchronous-unwind-tables \
+                 -fcf-protection=none -nostdlib -static
+
+# Built as ELF64; Multiboot loaders want an ELF32 wrapper around it.
+$(BUILD_DIR)/kernel64.elf: $(KERNEL_SRC) kernel/kernel.h kernel/linker.ld | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -T kernel/linker.ld -Wl,--build-id=none \
+	  -Wl,-z,max-page-size=0x1000 -o $@ $(KERNEL_SRC)
+
+$(BUILD_DIR)/kernel.elf: $(BUILD_DIR)/kernel64.elf
+	objcopy -O elf32-i386 $< $@
+
+kernel: $(BUILD_DIR)/kernel.elf
+
+kernel-run: $(BUILD_DIR)/kernel.elf
+	python3 scripts/run_kernel.py $< $(BUILD_DIR)/kernel64.elf $(BUILD_DIR)/kernel-trace.json
+
+kernel-test: kernel-run
+	python3 scripts/check_kernel.py $(BUILD_DIR)/kernel-trace.json
+
+# ── Web site: the dashboard with fresh userspace and kernel traces ──
+SITE := $(BUILD_DIR)/site
+
+site: run kernel-test
+	mkdir -p $(SITE)
+	cp dashboard/memanalyzer_v2.html $(SITE)/index.html
+	cp dashboard/memanalyzer_v2.html $(SITE)/kernel.html
+	python3 scripts/embed_demo.py $(BUILD_DIR)/memtrace.json $(SITE)/index.html
+	python3 scripts/embed_demo.py $(BUILD_DIR)/kernel-trace.json $(SITE)/kernel.html
+	cp $(BUILD_DIR)/memtrace.json $(BUILD_DIR)/kernel-trace.json $(SITE)/
 
 # ── Dashboard (needs Node; the built page is committed) ──────
 dashboard:
