@@ -2,7 +2,7 @@
 # Targets:  web (default) — the dashboard behind nginx
 #           kernel        — boots the bare-metal kernel in QEMU and checks it
 
-FROM node:22-alpine AS dashboard
+FROM node:26-alpine AS dashboard
 WORKDIR /src/dashboard/app
 COPY dashboard/app/package.json dashboard/app/package-lock.json ./
 RUN npm ci
