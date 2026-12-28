@@ -18,6 +18,23 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
+  # The site needs no registry, so a GHCR problem cannot block it.
+  site:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and extract the site
+        run: |
+          docker build --pull --target web -t site .
+          id=$(docker create site)
+          docker cp "$id":/usr/share/nginx/html site
+          docker rm "$id"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
   images:
     needs: test
     if: github.ref == 'refs/heads/main'
@@ -42,17 +59,9 @@ jobs:
               -t $name:latest -t $name:$GITHUB_SHA .
             docker push --all-tags $name
           done
-      - name: Extract the site
-        run: |
-          id=$(docker create ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA)
-          docker cp "$id":/usr/share/nginx/html site
-          docker rm "$id"
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
 
   pages:
-    needs: images
+    needs: site
     runs-on: ubuntu-latest
     permissions:
       pages: write
