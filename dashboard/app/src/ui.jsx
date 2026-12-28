@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-export function Panel({ title, badge, span, children }) {
+export function Panel({ id, title, badge, span, children }) {
   return (
-    <section className={`panel${span ? ` span${span}` : ''}`}>
+    <section data-tour={id} className={`panel${span ? ` span${span}` : ''}`}>
       <div className="ph">
         <h2 className="ph-title">{title}</h2>
         {badge && <div className="ph-badge">{badge}</div>}

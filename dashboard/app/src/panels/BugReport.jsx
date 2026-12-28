@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { fmtBytes } from '../trace.js';
 
 const META = {
@@ -11,9 +10,8 @@ const META = {
 };
 const rank = b => (b.bug === 'LEAK' ? 1 : 0);
 
-export default function BugReport({ events }) {
+export default function BugReport({ events, filter, onFilter }) {
   const bugs = events.filter(e => e.type === 'BUG').sort((a, b) => rank(a) - rank(b));
-  const [filter, setFilter] = useState(null);
   if (!bugs.length) return <div className="empty-msg">No bugs detected.</div>;
 
   const types = [...new Set(bugs.map(b => b.bug))];
@@ -25,7 +23,7 @@ export default function BugReport({ events }) {
       <div className="filters">
         {[null, ...types].map(t => (
           <button key={t ?? 'all'} className={`btn${active === t ? ' primary' : ''}`}
-            aria-pressed={active === t} onClick={() => setFilter(t)}>
+            aria-pressed={active === t} onClick={() => onFilter(t)}>
             {t ? META[t]?.[1] ?? t : 'All'} ({t ? bugs.filter(b => b.bug === t).length : bugs.length})
           </button>
         ))}

@@ -3,6 +3,7 @@ import { parseTrace, replay, fmtBytes } from './trace.js';
 import { Panel, TooltipProvider } from './ui.jsx';
 import Timeline from './panels/Timeline.jsx';
 import BugReport from './panels/BugReport.jsx';
+import Guide from './Guide.jsx';
 import Fragmentation from './panels/Fragmentation.jsx';
 import { Hotspots, SizeDistribution, Reallocs, EventLog } from './panels/Others.jsx';
 
@@ -28,7 +29,7 @@ function Header({ trace, demo, onLoad, onDemo }) {
           <div className="brand-sub">v2.0 · <span>PSU Systems</span><br />Introspection Engine</div>
         </div>
       </div>
-      <div className="topbar-stats">
+      <div className="topbar-stats" data-tour="summary">
         <Stat label="Total Allocs" color="amber" value={s?.total_allocs ?? '—'}
           sub={s && fmtBytes(s.total_bytes_allocated)} />
         <Stat label="Freed" color="green" value={s?.total_frees ?? '—'}
@@ -56,6 +57,7 @@ function Header({ trace, demo, onLoad, onDemo }) {
 export default function App({ demo }) {
   const [trace, setTrace] = useState(demo);
   const [error, setError] = useState(null);
+  const [bugFilter, setBugFilter] = useState(null);
   const frames = useMemo(() => (trace ? replay(trace) : []), [trace]);
 
   async function load(e) {
@@ -68,6 +70,12 @@ export default function App({ demo }) {
     } catch (err) {
       setError(`Could not load ${file.name}: ${err.message}`);
     }
+  }
+
+  // Jump to the bug table, showing one kind of bug.
+  function showBugs(type) {
+    setBugFilter(type);
+    document.querySelector('[data-tour="bugs"]')?.scrollIntoView({ behavior: 'smooth' });
   }
 
   return (
@@ -92,24 +100,33 @@ export default function App({ demo }) {
           <div className="notice">{trace.stats.untracked_allocs} allocations were not checked.</div>
         )}
 
+        {location.protocol.startsWith('http') && (
+          <nav className="runs">
+            <a href="./">Userspace run</a> · <a href="kernel.html">Kernel run</a>
+          </nav>
+        )}
         {trace?.stats.guard_mode > 0 && (
-          <div className="notice">Recorded in guard mode: blocks sit on separate pages, so fragmentation is not meaningful.</div>
+          <div className="notice">Recorded in guard mode: blocks sit on separate pages, so the fragmentation view is hidden.</div>
         )}
 
         {!trace ? (
           <div className="empty-msg">Load a memtrace.json produced by the engine.</div>
         ) : (
+          <>
+          <Guide key={trace.events[0]?.ts} trace={trace} onShow={showBugs} />
           <div className="grid">
-            <Panel span={3} title="Heap Timeline — Live Bytes Over Execution">
+            <Panel id="timeline" span={3} title="Heap Timeline — Live Bytes Over Execution">
               <Timeline events={trace.events} peak={trace.stats.peak_live_bytes} />
             </Panel>
-            <Panel span={3} title="Heap Fragmentation" badge="instrumented heap">
-              <Fragmentation key={trace.events[0]?.ts} trace={trace} frames={frames} />
+            {!(trace.stats.guard_mode > 0) && (
+              <Panel id="fragmentation" span={3} title="Heap Fragmentation" badge="instrumented heap">
+                <Fragmentation key={trace.events[0]?.ts} trace={trace} frames={frames} />
+              </Panel>
+            )}
+            <Panel id="bugs" span={2} title="Bug Report — Classified Defects">
+              <BugReport events={trace.events} filter={bugFilter} onFilter={setBugFilter} />
             </Panel>
-            <Panel span={2} title="Bug Report — Classified Defects">
-              <BugReport events={trace.events} />
-            </Panel>
-            <Panel title="Allocation Hotspots" badge="by call site">
+            <Panel id="hotspots" title="Allocation Hotspots" badge="by call site">
               <Hotspots events={trace.events} />
             </Panel>
             <Panel title="Size Distribution" badge="histogram">
@@ -118,10 +135,11 @@ export default function App({ demo }) {
             <Panel span={2} title="Realloc Pressure" badge="growth patterns">
               <Reallocs events={trace.events} />
             </Panel>
-            <Panel span={3} title="Raw Event Stream" badge={`${trace.events.length} events`}>
+            <Panel id="events" span={3} title="Raw Event Stream" badge={`${trace.events.length} events`}>
               <EventLog events={trace.events} />
             </Panel>
           </div>
+          </>
         )}
       </div>
     </TooltipProvider>

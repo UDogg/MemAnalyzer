@@ -274,3 +274,18 @@ label.btn { text-align:center; }
   .bug-scroll { overflow-x:auto; }
 }
 .notice { padding:6px 16px; font-size:11px; color:var(--amber); background:var(--glow-a); }
+
+.runs { margin-bottom: 12px; font-size: 13px; }
+.runs a { color: inherit; }
+
+/* ── Plain-language guide and tour ───────────────────── */
+.guide { padding: 16px; margin: 12px 0; background: var(--card); border: 1px solid var(--amber-dim); font-size: 14px; line-height: 1.6; }
+.guide h2 { font-size: 16px; color: var(--amber); }
+.guide-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.guide-body p { max-width: 75ch; margin-top: 6px; }
+.tour-card { position: fixed; z-index: 50; right: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px));
+  padding: 16px; background: var(--surface); border: 1px solid var(--amber); box-shadow: 0 8px 30px rgba(0,0,0,0.6); }
+.tour-card p { margin: 6px 0 12px; font-size: 13px; }
+.tour-count { font-size: 11px; color: var(--amber); }
+.tour-on { outline: 2px solid var(--amber); outline-offset: -2px; scroll-margin-top: 8px; }
+.guide .btn:not(.primary), .tour-card .btn:not(.primary) { color: var(--text); }

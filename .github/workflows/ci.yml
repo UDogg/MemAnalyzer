@@ -1,9 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:          # deploy.yml and automerge.yml gate on these jobs
 
 permissions:
   contents: read
@@ -38,3 +37,24 @@ jobs:
           cache-dependency-path: dashboard/app/package-lock.json
       - name: Test and build
         run: make dashboard
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build --pull --target web -t ghcr.io/udogg/memanalyzer:latest .
+          docker build --target kernel -t ghcr.io/udogg/memanalyzer-kernel:latest .
+      - name: Boot the kernel in a container
+        run: docker run --rm ghcr.io/udogg/memanalyzer-kernel:latest
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+      - name: Deploy to a throwaway Kubernetes cluster
+        run: |
+          kind load docker-image --name ci \
+            ghcr.io/udogg/memanalyzer:latest ghcr.io/udogg/memanalyzer-kernel:latest
+          # ":latest" would be re-pulled from the registry; use what was loaded.
+          sed -i 's/^\( *\)image: .*/&\n\1imagePullPolicy: Never/' deploy/k8s/*.yaml
+          scripts/k8s_smoke.sh

@@ -15,6 +15,10 @@
 - The test script no longer exits after its first passing check.
 
 ### Added
+- A plain-language guide and tour on the dashboard.
+- A bare-metal x86-64 kernel with a page-guarded `kmalloc`, run in QEMU.
+- Docker images, Kubernetes manifests and a deploy workflow (GHCR, GitHub
+  Pages, optional cluster rollout) with Dependabot auto-merge.
 - Use-after-free and stale-`realloc` write detection (poison + quarantine).
 - Guard mode (`MEMANALYZER_GUARD=1`) to catch reads of freed memory.
 - Tracing of allocations made by shared libraries.
