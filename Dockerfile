@@ -9,7 +9,7 @@ RUN npm ci
 COPY dashboard/app ./
 RUN npm test && npm run build
 
-FROM ubuntu:24.04 AS toolchain
+FROM ubuntu:26.04 AS toolchain
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev make python3 qemu-system-x86 \
  && rm -rf /var/lib/apt/lists/*
