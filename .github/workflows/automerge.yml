@@ -20,7 +20,7 @@ jobs:
       actions: write
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
       # Major versions wait for a person. So do GitHub Actions bumps: the
       # workflow token is not allowed to change workflow files.
       - name: Merge and redeploy
