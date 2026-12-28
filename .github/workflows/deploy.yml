@@ -47,7 +47,7 @@ jobs:
           id=$(docker create ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA)
           docker cp "$id":/usr/share/nginx/html site
           docker rm "$id"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
