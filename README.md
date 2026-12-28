@@ -11,6 +11,8 @@ Detected bug classes: **memory leaks**, **use-after-free** (writes always; reads
 
 ## Demo
 
+The dashboard opens with a plain-language guide: a topic menu explaining each kind of mistake with an everyday comparison, and a step-by-step tour of the charts.
+
 Open `dashboard/memanalyzer_v2.html` in any browser — the demo trace loads automatically.
 
 To run against the included buggy target:
