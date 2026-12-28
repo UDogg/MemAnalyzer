@@ -1,13 +1,7 @@
 /* ============================================================
  * tests/test_canary.c  —  Canary System Unit Tests
  *
- * Compile:
- *   gcc -g -o build/test_canary tests/test_canary.c \
- *       engine/mem_engine.c engine/interceptor.c \
- *       -Iengine -Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,--wrap=strdup,--wrap=strndup \
- *       -lpthread -ldl -rdynamic
- *
- * Or just: make test
+ * Run with: make test
  * ============================================================ */
 
 #include <stdio.h>

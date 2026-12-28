@@ -61,10 +61,49 @@ check "allocs = frees + reallocs + live" \
     trace "s['total_allocs'] == s['total_frees'] + s['current_live_count']"
 check "bytes balance"                 trace "s['total_bytes_allocated'] == s['total_bytes_freed'] + s['current_live_bytes']"
 
-printf "\n  [5] LD_PRELOAD mode\n"
-check "preloaded demo exits 0"        env LD_PRELOAD="$PWD/build/memanalyzer.so" build/target_plain
+printf "\n  [5] Preloaded demo\n"
+rm -f build/memtrace.json
+check "preloaded demo exits 0" \
+    sh -c 'cd build && LD_PRELOAD="$PWD/libmemanalyzer.so" ./target_plain'
+check "same findings as the linked demo" \
+    trace "dict(b) == {'LEAK': 19, 'OVERFLOW': 5, 'INVALID_FREE': 1, 'USE_AFTER_FREE': 1}"
 
-printf "\n  [6] CLI report\n"
+printf "\n  [6] Shared libraries\n"
+for mode in linked preloaded; do
+    rm -f build/memtrace.json
+    if [ $mode = linked ]; then
+        check "$mode: runs" sh -c 'cd build && ./test_shlib'
+    else
+        check "$mode: runs" \
+            sh -c 'cd build && LD_PRELOAD="$PWD/libmemanalyzer.so" ./plain_shlib'
+    fi
+    check "$mode: library's leak found, nothing else" \
+        trace "[(x['bug'], x['size']) for x in e if x['type'] == 'BUG'] == [('LEAK', 77)]"
+done
+
+printf "\n  [7] Guard mode (reads of freed memory)\n"
+for mode in linked preloaded; do
+    rm -f build/memtrace.json
+    if [ $mode = linked ]; then
+        check "$mode: program survives" \
+            sh -c 'cd build && MEMANALYZER_GUARD=1 ./test_guard'
+    else
+        check "$mode: program survives" sh -c \
+            'cd build && MEMANALYZER_GUARD=1 LD_PRELOAD="$PWD/libmemanalyzer.so" ./plain_guard'
+    fi
+    check "$mode: read, write and realloc reported" \
+        trace "[x['detail'].split()[0] for x in e if x['type'] == 'BUG'] == ['read', 'write', 'freed']"
+done
+rm -f build/memtrace.json
+check "guard mode gives the demo the same findings" \
+    sh -c 'cd build && MEMANALYZER_GUARD=1 ./memanalyzer_target'
+check "guard demo counts" \
+    trace "dict(b) == {'LEAK': 19, 'OVERFLOW': 5, 'INVALID_FREE': 1, 'USE_AFTER_FREE': 1}"
+
+# Leave the linked demo's trace behind for the report check and CI artifact.
+(cd build && ./memanalyzer_target) >/dev/null 2>&1
+
+printf "\n  [8] CLI report\n"
 python3 scripts/analyze.py build/memtrace.json >/dev/null 2>&1; rc=$?
 check "analyze.py exits 1 on critical bugs" test "$rc" -eq 1
 

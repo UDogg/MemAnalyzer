@@ -80,7 +80,7 @@ export default function App({ demo }) {
             <span className="sb-dot" />
             <span>{trace ? `${trace.events.length} events · trace loaded` : 'No trace loaded'}</span>
           </div>
-          <div className="sb-item">Engine: <span>GCC --wrap interceptor + shadow heap</span></div>
+          <div className="sb-item">Engine: <span>malloc interposition + shadow heap</span></div>
           <div className="sb-item">Canary: <span>0xDEADBEEFCAFEBABE</span></div>
           {error && <div className="sb-item error" role="alert">{error}</div>}
         </div>
@@ -90,6 +90,10 @@ export default function App({ demo }) {
         )}
         {trace?.stats.untracked_allocs > 0 && (
           <div className="notice">{trace.stats.untracked_allocs} allocations were not checked.</div>
+        )}
+
+        {trace?.stats.guard_mode > 0 && (
+          <div className="notice">Recorded in guard mode: blocks sit on separate pages, so fragmentation is not meaningful.</div>
         )}
 
         {!trace ? (

@@ -8,7 +8,9 @@ make test
 make check
 ```
 
-- Add a test to `tests/test_canary.c` for any change in detection behaviour.
+- Add a test under `tests/` for any change in detection behaviour.
+- Code in `engine/` runs inside `malloc`: set `engine_busy` around anything
+  that may allocate, and keep it built with `-fno-builtin`.
 - The bugs in `target/target_app.c` are intentional. If you change them,
   update the expected counts in `scripts/run_tests.sh`.
 - Dashboard source is in `dashboard/app/`; `make dashboard` tests and rebuilds
