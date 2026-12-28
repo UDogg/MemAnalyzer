@@ -71,6 +71,7 @@ typedef struct AllocRecord {
     void*    raw_ptr;               /* raw alloc (includes canary bytes) */
     size_t   user_size;             /* size requested by caller          */
     size_t   raw_size;              /* user_size + 2*CANARY_SIZE         */
+    int      mapped;                /* page-backed (guard mode)          */
     uint64_t alloc_ts_us;           /* CLOCK_MONOTONIC at alloc (µs)     */
     uint64_t free_ts_us;            /* CLOCK_MONOTONIC at free  (µs)     */
     int      freed;                 /* 0 = live, 1 = freed               */
@@ -100,25 +101,38 @@ typedef struct {
     uint64_t use_after_frees;
     uint64_t event_seq;             /* monotonic JSON event counter      */
     uint64_t untracked_allocs;      /* blocks missed: record pool full   */
+    uint64_t guard_mode;            /* 1 if freed blocks were sealed     */
 } EngineStats;
 
-/* ── Lightweight tracker (both --wrap and LD_PRELOAD paths) ─── */
+/* ── Lightweight tracker ────────────────────────────────────── */
 void* track_alloc(void* ptr, size_t size); /* record alloc, return ptr  */
 void  track_free (void* ptr);              /* look up size, record free  */
 
-/* ── Full shadow-heap engine (--wrap path) ──────────────────── */
+/* ── Full shadow-heap engine ────────────────────────────────── */
 void engine_init    (void);           /* idempotent; safe to call early  */
-void engine_shutdown(void);           /* destructor: final scan + JSON   */
+void engine_shutdown(void);           /* final scan + JSON               */
 
-/* The engine never calls free() itself: the interceptor supplies it. */
-void engine_set_release(void (*release)(void*));
+/* Set while this thread is inside the engine. */
+extern __thread int engine_busy;
 
-void* engine_on_alloc  (void* raw_ptr, size_t size, const char* site);
+/* Guard mode (MEMANALYZER_GUARD=1): blocks are page-backed and made
+ * inaccessible when freed, so reads of freed memory are caught. */
+int   engine_guard_mode(void);
+void* engine_map(size_t* size);       /* rounds size up to whole pages   */
+void  engine_unmap_or_free(void* raw, size_t size, int mapped);
+
+/* user pointer = raw + pad. NULL means the record pool is full. */
+void* engine_on_alloc  (void* raw, size_t pad, size_t size,
+                        size_t raw_size, int mapped, const char* site);
 void  engine_on_free   (void* user_ptr, const char* site);
-void* engine_on_realloc(void* old_user, void* new_raw,
-                         size_t new_sz, const char* site);
-/* 1 = user_ptr is a live tracked block; *size receives its size. */
-int   engine_block_size(void* user_ptr, size_t* size);
+void* engine_on_realloc(void* old_user, void* new_raw, size_t pad,
+                        size_t new_size, size_t raw_size, int mapped,
+                        const char* site);
+void  engine_on_stale_realloc(void* user_ptr, const char* site);
+
+typedef enum { ENGINE_UNTRACKED, ENGINE_LIVE, ENGINE_FREED } BlockState;
+/* For a live block, *size receives its size. */
+BlockState engine_block_state(void* user_ptr, size_t* size);
 
 AllocRecord* engine_find          (void* user_ptr);
 void         engine_write_canaries(AllocRecord* rec);

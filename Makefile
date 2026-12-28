@@ -1,67 +1,56 @@
 # ==============================================================
 # MemAnalyzer v2  —  Root Makefile
-# Two instrumentation modes:
-#   1. --wrap   (link-time)     →  make / make run
-#   2. LD_PRELOAD (run-time)    →  make preload / make run-preload
+# The engine builds two ways:
+#   1. linked in    →  make / make run     (build/memanalyzer.o)
+#   2. preloaded    →  make run-preload    (build/libmemanalyzer.so)
 # ==============================================================
 
 CC       := gcc
 CFLAGS   := -g3 -O0 -Wall -Wextra -Wno-unused-result -Iengine
+# -fno-builtin: GCC must not rewrite calls inside the allocator itself.
+ENGINE_CFLAGS := $(CFLAGS) -O2 -fPIC -fno-builtin -ftls-model=initial-exec
 LDFLAGS  := -rdynamic -lpthread -ldl
-WRAPPED  := malloc free realloc calloc reallocarray strdup strndup \
-            getline getdelim __getdelim
-comma    := ,
-empty    :=
-space    := $(empty) $(empty)
-WRAP     := -Wl,$(subst $(space),$(comma),$(addprefix --wrap=,$(WRAPPED)))
 
-# gdb_integration.c is optional: it is built only if present.
-ENGINE_WRAP_SRC    := engine/mem_engine.c engine/interceptor.c $(wildcard engine/gdb_integration.c)
-ENGINE_PRELOAD_SRC := engine/mem_engine.c engine/preload.c
-ENGINE_HDR         := engine/mem_engine.h
-TARGET_SRC         := target/target_app.c
-BUILD_DIR          := build
+ENGINE_SRC := engine/mem_engine.c engine/interpose.c
+ENGINE_HDR := engine/mem_engine.h
+TARGET_SRC := target/target_app.c
+BUILD_DIR  := build
+
+# The demo's bugs are intentional, so silence the matching warnings.
+DEMO_FLAGS := -DMA_ENGINE -Wno-use-after-free -Wno-unused-parameter
 
 .PHONY: all run preload run-preload lib dashboard test check clean help
 
-# ── Mode 1: --wrap (full engine, canaries, JSON) ─────────────
 all: $(BUILD_DIR)/memanalyzer_target
 
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-# The demo target's bugs are intentional, so silence the matching warnings.
-$(BUILD_DIR)/memanalyzer_target: $(TARGET_SRC) $(ENGINE_WRAP_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -DMA_ENGINE -Wno-use-after-free -Wno-unused-parameter -o $@ $(filter %.c,$^) $(WRAP) $(LDFLAGS)
+# ── The engine: one object to link, one library to preload ───
+lib: $(BUILD_DIR)/memanalyzer.o $(BUILD_DIR)/libmemanalyzer.so
+preload: $(BUILD_DIR)/libmemanalyzer.so
+
+$(BUILD_DIR)/memanalyzer.o: $(ENGINE_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
+	$(CC) $(ENGINE_CFLAGS) -r -nostdlib -o $@ $(filter %.c,$^)
+
+$(BUILD_DIR)/libmemanalyzer.so: $(ENGINE_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
+	$(CC) $(ENGINE_CFLAGS) -DMA_PRELOAD -shared -o $@ $(filter %.c,$^) -lpthread -ldl
+
+# ── Demo ─────────────────────────────────────────────────────
+$(BUILD_DIR)/memanalyzer_target: $(TARGET_SRC) $(BUILD_DIR)/memanalyzer.o
+	$(CC) $(CFLAGS) $(DEMO_FLAGS) -o $@ $^ $(LDFLAGS)
 
 run: $(BUILD_DIR)/memanalyzer_target
 	cd $(BUILD_DIR) && ./memanalyzer_target
 	cp $(BUILD_DIR)/memtrace.json dashboard/memtrace.json
 	python3 scripts/embed_demo.py
 
-# ── Mode 2: LD_PRELOAD (lightweight, no recompile needed) ────
-preload: $(BUILD_DIR)/memanalyzer.so
-
-$(BUILD_DIR)/memanalyzer.so: $(ENGINE_PRELOAD_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -shared -fPIC -o $@ $(filter %.c,$^) -lpthread -ldl
-
-# An uninstrumented copy of the demo, to preload into.
+# The same demo, built without the engine and preloaded into it.
 $(BUILD_DIR)/target_plain: $(TARGET_SRC) | $(BUILD_DIR)
-	$(CC) -g -O0 -o $@ $^
+	$(CC) -g -O0 -rdynamic $(DEMO_FLAGS) -o $@ $^
 
-run-preload: $(BUILD_DIR)/target_plain $(BUILD_DIR)/memanalyzer.so
-	LD_PRELOAD=$(CURDIR)/$(BUILD_DIR)/memanalyzer.so $(BUILD_DIR)/target_plain
-
-# ── Library for profiling your own program ───────────────────
-lib: $(BUILD_DIR)/libmemanalyzer.a $(BUILD_DIR)/wrap.flags
-
-$(BUILD_DIR)/libmemanalyzer.a: $(ENGINE_WRAP_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
-	rm -f $@ $(BUILD_DIR)/*.o
-	cd $(BUILD_DIR) && $(CC) $(CFLAGS:-Iengine=-I../engine) -c $(addprefix ../,$(filter %.c,$^))
-	ar rcs $@ $(BUILD_DIR)/*.o
-
-$(BUILD_DIR)/wrap.flags: Makefile | $(BUILD_DIR)
-	echo '$(WRAP)' > $@
+run-preload: $(BUILD_DIR)/target_plain $(BUILD_DIR)/libmemanalyzer.so
+	cd $(BUILD_DIR) && LD_PRELOAD=$(CURDIR)/$(BUILD_DIR)/libmemanalyzer.so ./target_plain
 
 # ── Dashboard (needs Node; the built page is committed) ──────
 dashboard:
@@ -70,14 +59,34 @@ dashboard:
 	python3 scripts/embed_demo.py
 
 # ── Tests / Analysis / Clean / Help ──────────────────────────
-$(BUILD_DIR)/test_canary: tests/test_canary.c $(ENGINE_WRAP_SRC) $(ENGINE_HDR) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(WRAP) $(LDFLAGS)
+TEST_FLAGS := -g -O2 -fno-builtin -Wall -Wno-unused-result -Wno-use-after-free \
+              -Wno-free-nonheap-object
 
-$(BUILD_DIR)/test_%: tests/test_%.c $(BUILD_DIR)/libmemanalyzer.a $(BUILD_DIR)/wrap.flags
-	$(CC) -g -O2 -fno-builtin -Wall -Wno-unused-result -o $@ $< \
-	  $(BUILD_DIR)/libmemanalyzer.a $(WRAP) $(LDFLAGS)
+$(BUILD_DIR)/test_canary: tests/test_canary.c $(BUILD_DIR)/memanalyzer.o
+	$(CC) $(CFLAGS) -fno-builtin -Wno-use-after-free -o $@ $^ $(LDFLAGS)
 
-test: $(BUILD_DIR)/test_libc $(BUILD_DIR)/test_crash $(BUILD_DIR)/memanalyzer_target $(BUILD_DIR)/test_canary $(BUILD_DIR)/target_plain $(BUILD_DIR)/memanalyzer.so
+# A library built with no knowledge of the engine.
+$(BUILD_DIR)/libbuggy.so: tests/libbuggy.c | $(BUILD_DIR)
+	$(CC) -g -O2 -fno-builtin -shared -fPIC -o $@ $<
+
+$(BUILD_DIR)/test_shlib: tests/test_shlib.c $(BUILD_DIR)/libbuggy.so $(BUILD_DIR)/memanalyzer.o
+	$(CC) $(TEST_FLAGS) -o $@ $< $(BUILD_DIR)/memanalyzer.o -L$(BUILD_DIR) -lbuggy \
+	  -Wl,-rpath,'$$ORIGIN' $(LDFLAGS)
+
+$(BUILD_DIR)/test_%: tests/test_%.c $(BUILD_DIR)/memanalyzer.o
+	$(CC) $(TEST_FLAGS) -o $@ $^ $(LDFLAGS)
+
+# The same programs without the engine, to preload into.
+$(BUILD_DIR)/plain_%: tests/test_%.c | $(BUILD_DIR)
+	$(CC) $(TEST_FLAGS) -o $@ $<
+
+$(BUILD_DIR)/plain_shlib: tests/test_shlib.c $(BUILD_DIR)/libbuggy.so
+	$(CC) $(TEST_FLAGS) -o $@ $< -L$(BUILD_DIR) -lbuggy -Wl,-rpath,'$$ORIGIN'
+
+TESTS := test_canary test_libc test_crash test_shlib test_guard \
+         plain_shlib plain_guard memanalyzer_target target_plain
+
+test: $(addprefix $(BUILD_DIR)/,$(TESTS)) $(BUILD_DIR)/libmemanalyzer.so
 	@bash scripts/run_tests.sh
 
 check:
@@ -88,11 +97,10 @@ clean:
 	rm -rf $(BUILD_DIR)
 
 help:
-	@printf "\n  make              --wrap build (canaries + JSON)\n"
-	@printf "  make run          Run demo + copy trace to dashboard/\n"
-	@printf "  make preload      Build LD_PRELOAD .so\n"
-	@printf "  make run-preload  Run demo under LD_PRELOAD\n"
-	@printf "  make lib          Build the library for your own program\n"
+	@printf "\n  make              Build the demo\n"
+	@printf "  make run          Run demo + refresh dashboard\n"
+	@printf "  make lib          Build the engine for your own program\n"
+	@printf "  make run-preload  Run the demo under LD_PRELOAD\n"
 	@printf "  make dashboard    Rebuild the React dashboard\n"
 	@printf "  make test         Run test suite\n"
 	@printf "  make check        cppcheck static analysis\n"

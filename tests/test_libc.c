@@ -1,4 +1,4 @@
-/* libc paths that bypass --wrap, or that trip up a profiler.
+/* libc paths that reallocate behind your back, or trip up a profiler.
  * Exits non-zero on failure; also built with -O2 on purpose. */
 #define _GNU_SOURCE
 #include <stdio.h>
